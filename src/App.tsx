@@ -1,0 +1,470 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { DB, List, Mode, Task, INBOX_ID, MODE_ACCENT, MODE_LABEL, PRIORITY_COLORS, PRIORITY_LABELS, inMode } from './model'
+import { actions, getPref, setPref, useDB, mutate } from './store'
+import { parseQuickAdd } from './parser'
+import { Section, dueLabel, listSections, todaySections, visibleTasks, weekSections } from './views'
+import { buildDoneFile, feedApps, importFeed, importTickTick } from './importers'
+import { DriveSync, startAutoSync } from './drive'
+
+type View = { kind: 'today' } | { kind: 'week' } | { kind: 'lists' } | { kind: 'list'; id: string } | { kind: 'settings' }
+
+export default function App() {
+  const db = useDB()
+  const [mode, setModeState] = useState<Mode>(() => getPref<Mode>('mode', 'both'))
+  const [view, setView] = useState<View>({ kind: 'today' })
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [composer, setComposer] = useState<null | 'text' | 'voice'>(null)
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { const el = e.target as HTMLElement; if (e.key === 'n' && !e.metaKey && !e.ctrlKey && !/INPUT|TEXTAREA|SELECT/.test(el.tagName)) { e.preventDefault(); setComposer('text') } }
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
+  }, [])
+  const setMode = (m: Mode) => { setModeState(m); setPref('mode', m) }
+  useEffect(() => { startAutoSync(() => {}) }, [])
+
+  const accent = MODE_ACCENT[mode]
+  const tasks = useMemo(() => visibleTasks(db, mode), [db, mode])
+  const listsInMode = db.lists.filter(l => inMode(l.mode, mode)).sort((a, b) => a.order - b.order)
+  const currentList = view.kind === 'list' ? db.lists.find(l => l.id === view.id) : undefined
+  if (view.kind === 'list' && !currentList) setTimeout(() => setView({ kind: 'lists' }))
+
+  let title = 'Dnes', sub = cap(new Date().toLocaleDateString('cs-CZ', { weekday: 'long', day: 'numeric', month: 'long' }))
+  let sections: Section[] = []
+  if (view.kind === 'today') sections = todaySections(tasks)
+  if (view.kind === 'week') { title = 'Příštích 7 dní'; sub = 'Všechno naplánované, nejdřív nejbližší'; sections = weekSections(tasks) }
+  if (view.kind === 'lists') { title = 'Seznamy'; sub = MODE_LABEL[mode] === 'Oba režimy' ? 'Všechny seznamy' : MODE_LABEL[mode] }
+  if (view.kind === 'settings') { title = 'Nastavení'; sub = 'Import, záloha a synchronizace' }
+  if (currentList) { title = currentList.name; sub = `${MODE_LABEL[currentList.mode]} · ${openCount(db, currentList.id)} nedokončených`; sections = listSections(db, currentList.id) }
+
+  const openTask = openId ? db.tasks.find(t => t.id === openId && !t.deleted) : undefined
+  const defaultList = currentList?.id ?? INBOX_ID
+  const defaultToday = view.kind === 'today'
+
+  return (
+    <div className="app" style={{ ['--accent' as string]: accent }}>
+      <aside className="sidebar">
+        <div className="brand">Úkolníček</div>
+        <div className="createrow">
+          <button className="primary create" onClick={() => setComposer('text')}><span aria-hidden="true">+</span> Vytvořit úkol</button>
+          <button className="mic big" onClick={() => setComposer('voice')} aria-label="Vytvořit úkol hlasem"><Icon name="mic" /></button>
+        </div>
+        <ModeSwitch mode={mode} setMode={m => { setMode(m); if (currentList && !inMode(currentList.mode, m)) setView({ kind: 'today' }) }} />
+        <nav className="nav">
+          <NavItem active={view.kind === 'today'} onClick={() => setView({ kind: 'today' })} icon="sun" label="Dnes" count={todayCount(tasks)} />
+          <NavItem active={view.kind === 'week'} onClick={() => setView({ kind: 'week' })} icon="week" label="Příštích 7 dní" />
+        </nav>
+        <ListGroups db={db} lists={listsInMode} activeId={currentList?.id} onOpen={id => setView({ kind: 'list', id })} />
+        <button className="ghost small" onClick={() => { const l = actions.addList({ mode: mode === 'both' ? 'personal' : mode }); setView({ kind: 'list', id: l.id }) }}>+ Nový seznam</button>
+        <div className="spacer" />
+        <NavItem active={view.kind === 'settings'} onClick={() => setView({ kind: 'settings' })} icon="gear" label="Nastavení" />
+      </aside>
+
+      <main className="main">
+        <header className="top">
+          <div className="mobile-only"><ModeSwitch mode={mode} setMode={setMode} /></div>
+          {currentList && <button className="back mobile-only" onClick={() => setView({ kind: 'lists' })}>‹ Seznamy</button>}
+          <div className="titlerow">
+            <h1>{title}</h1>
+            {currentList && <ListMenu list={currentList} />}
+          </div>
+          <div className="sub">{sub}</div>
+        </header>
+
+        <div className="content">
+          {view.kind === 'lists' && <ListsScreen db={db} lists={listsInMode} mode={mode} onOpen={id => setView({ kind: 'list', id })} />}
+          {view.kind === 'settings' && <Settings db={db} />}
+          {sections.map(s => (
+            <TaskSectionView key={s.id} s={s} db={db} showList={view.kind !== 'list'} showMode={mode === 'both'} onOpen={setOpenId} openId={openId} />
+          ))}
+        </div>
+      </main>
+
+      {composer && <Composer db={db} listId={defaultList} defaultToday={defaultToday} voice={composer === 'voice'} onClose={() => setComposer(null)} />}
+      {!openTask && !composer && (
+        <div className="fabs">
+          <button className="mic big" onClick={() => setComposer('voice')} aria-label="Vytvořit úkol hlasem"><Icon name="mic" /></button>
+          <button className="primary create" onClick={() => setComposer('text')}><span aria-hidden="true">+</span> Vytvořit úkol</button>
+        </div>
+      )}
+      {openTask && <TaskDetail task={openTask} db={db} onClose={() => setOpenId(null)} />}
+
+      <nav className="tabbar">
+        <Tab active={view.kind === 'today'} onClick={() => setView({ kind: 'today' })} icon="sun" label="Dnes" />
+        <Tab active={view.kind === 'week'} onClick={() => setView({ kind: 'week' })} icon="week" label="7 dní" />
+        <Tab active={view.kind === 'lists' || view.kind === 'list'} onClick={() => setView({ kind: 'lists' })} icon="list" label="Seznamy" />
+        <Tab active={view.kind === 'settings'} onClick={() => setView({ kind: 'settings' })} icon="gear" label="Nastavení" />
+      </nav>
+    </div>
+  )
+}
+
+/* ---------------- části rozhraní ---------------- */
+
+function ModeSwitch({ mode, setMode }: { mode: Mode; setMode: (m: Mode) => void }) {
+  const opts: [Mode, string][] = [['both', 'Vše'], ['personal', 'Osobní'], ['work', 'Pracovní']]
+  return (
+    <div className="seg" role="group" aria-label="Režim">
+      {opts.map(([m, label]) => (
+        <button key={m} aria-pressed={mode === m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}
+          style={mode === m ? { color: MODE_ACCENT[m] } : undefined}>{label}</button>
+      ))}
+    </div>
+  )
+}
+
+function NavItem({ active, onClick, icon, label, count }: { active: boolean; onClick: () => void; icon: IconName; label: string; count?: number }) {
+  return (
+    <button className={'navitem' + (active ? ' active' : '')} onClick={onClick}>
+      <Icon name={icon} /><span className="grow">{label}</span>{!!count && <span className="count">{count}</span>}
+    </button>
+  )
+}
+
+function Tab({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: IconName; label: string }) {
+  return <button className={'tab' + (active ? ' active' : '')} onClick={onClick}><Icon name={icon} /><span>{label}</span></button>
+}
+
+function groupLists(lists: List[]) {
+  const groups: { title: string; lists: List[] }[] = [
+    { title: 'Společné', lists: lists.filter(l => l.mode === 'both') },
+    { title: 'Osobní', lists: lists.filter(l => l.mode === 'personal') },
+    { title: 'Pracovní', lists: lists.filter(l => l.mode === 'work' && l.source !== 'feed') },
+    { title: 'Zakázky a zdroje', lists: lists.filter(l => l.mode === 'work' && l.source === 'feed') },
+  ]
+  return groups.filter(g => g.lists.length)
+}
+
+function ListGroups({ db, lists, activeId, onOpen }: { db: DB; lists: List[]; activeId?: string; onOpen: (id: string) => void }) {
+  return (
+    <div className="listgroups">
+      {groupLists(lists).map(g => (
+        <div key={g.title}>
+          <div className="grouptitle">{g.title}</div>
+          {g.lists.map(l => (
+            <button key={l.id} className={'navitem' + (activeId === l.id ? ' active' : '')} onClick={() => onOpen(l.id)}>
+              <span className="dot" style={{ background: l.color }} /><span className="grow ellipsis">{l.name}</span>
+              <span className="count">{openCount(db, l.id) || ''}</span>
+            </button>
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function ListsScreen({ db, lists, mode, onOpen }: { db: DB; lists: List[]; mode: Mode; onOpen: (id: string) => void }) {
+  return (
+    <div className="stack">
+      {groupLists(lists).map(g => (
+        <section key={g.title}>
+          <div className="sectitle muted">{g.title}</div>
+          <div className="card">
+            {g.lists.map(l => (
+              <button key={l.id} className="listrow" onClick={() => onOpen(l.id)}>
+                <span className="dot" style={{ background: l.color }} /><span className="grow ellipsis">{l.name}</span>
+                <span className="count">{openCount(db, l.id) || ''}</span><span className="chev">›</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
+      <button className="ghost" onClick={() => { const l = actions.addList({ mode: mode === 'both' ? 'personal' : mode }); onOpen(l.id) }}>+ Nový seznam</button>
+    </div>
+  )
+}
+
+function ListMenu({ list }: { list: List }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="listmenu">
+      <button className="ghost small" onClick={() => setOpen(!open)} aria-expanded={open}>Upravit</button>
+      {open && (
+        <div className="popover card">
+          <label>Název<input value={list.name} onChange={e => actions.updateList(list.id, { name: e.target.value })} disabled={list.isInbox} /></label>
+          <label>Režim
+            <select value={list.mode} onChange={e => actions.updateList(list.id, { mode: e.target.value as Mode })}>
+              <option value="personal">Osobní</option><option value="work">Pracovní</option><option value="both">Oba režimy</option>
+            </select>
+          </label>
+          <label>Barva<input type="color" value={list.color} onChange={e => actions.updateList(list.id, { color: e.target.value })} /></label>
+          {!list.isInbox && <DeleteList list={list} />}
+          <button className="small" onClick={() => setOpen(false)}>Hotovo</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function DeleteList({ list }: { list: List }) {
+  const [sure, setSure] = useState(false)
+  return sure
+    ? <button className="danger small" onClick={() => actions.deleteList(list.id)}>Opravdu smazat? Úkoly se přesunou do Inboxu.</button>
+    : <button className="danger small" onClick={() => setSure(true)}>Smazat seznam</button>
+}
+
+function QuickAdd({ db, listId, defaultToday, autoFocus, startVoice, onDone }: { db: DB; listId: string; defaultToday: boolean; autoFocus?: boolean; startVoice?: boolean; onDone?: () => void }) {
+  const [text, setText] = useState('')
+  const [listening, setListening] = useState(false)
+  const [hint, setHint] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
+  const recRef = useRef<any>(null)
+  const parsed = parseQuickAdd(text)
+  const list = db.lists.find(l => l.id === listId)
+  const submit = () => {
+    if (!parsed.title) return
+    let due = parsed.due
+    if (!due && defaultToday) { due = new Date(); due.setHours(0, 0, 0, 0) }
+    actions.addTask({ title: parsed.title, due: due?.toISOString(), hasTime: parsed.hasTime, priority: parsed.priority, tags: parsed.tags, listId })
+    setText('')
+    onDone?.()
+  }
+  const listen = () => {
+    if (listening) { recRef.current?.stop(); return }
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+    if (!SR) {
+      setHint('Tady hlasové zadání nejde. Klepni do pole a použij mikrofon na klávesnici.')
+      inputRef.current?.focus(); return
+    }
+    try {
+      const rec = new SR()
+      rec.lang = 'cs-CZ'; rec.interimResults = true; rec.continuous = false
+      rec.onresult = (e: any) => setText(Array.from(e.results).map((r: any) => r[0].transcript).join(' '))
+      rec.onerror = (e: any) => { setHint(e.error === 'not-allowed' ? 'Povol mikrofon pro tuto stránku v nastavení Safari.' : 'Hlas se nepodařilo rozpoznat, zkus to znovu.'); setListening(false) }
+      rec.onend = () => setListening(false)
+      recRef.current = rec; setHint(''); setListening(true); rec.start()
+    } catch { setHint('Hlasové zadání se nepodařilo spustit.'); setListening(false) }
+  }
+  useEffect(() => { if (autoFocus && !startVoice) inputRef.current?.focus() }, [autoFocus, startVoice])
+  useEffect(() => { if (startVoice) listen() }, [])
+  useEffect(() => () => recRef.current?.abort?.(), [])
+  return (
+    <form className="quickadd card" onSubmit={e => { e.preventDefault(); submit() }}>
+      <span className="plus">+</span>
+      <input ref={inputRef} id="quick-add" aria-label="Nový úkol" placeholder={listening ? 'Poslouchám…' : 'Nový úkol, třeba „Zavolat zítra v 9“'} value={text} onChange={e => setText(e.target.value)} enterKeyHint="done" />
+      <button type="button" className={'mic' + (listening ? ' on' : '')} onClick={listen} aria-label={listening ? 'Zastavit diktování' : 'Zadat hlasem'} aria-pressed={listening}><Icon name="mic" /></button>
+      {(text || hint) && (
+        <div className="chips">
+          {parsed.due && <span className="chip">{dueLabel({ due: parsed.due.toISOString(), hasTime: parsed.hasTime, done: false } as Task)?.text}</span>}
+          {text && !parsed.due && defaultToday && <span className="chip">Dnes</span>}
+          {parsed.priority > 0 && <span className="chip" style={{ color: PRIORITY_COLORS[parsed.priority] }}>{PRIORITY_LABELS[parsed.priority]} priorita</span>}
+          {parsed.tags.map(t => <span key={t} className="chip">#{t}</span>)}
+          {text && <span className="chip muted">{list?.name}</span>}
+          {text && <button type="submit" className="primary small">Přidat</button>}
+          {hint && <span className="hint">{hint}</span>}
+        </div>
+      )}
+    </form>
+  )
+}
+
+function Composer(props: { db: DB; listId: string; defaultToday: boolean; voice: boolean; onClose: () => void }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') props.onClose() }
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
+  }, [props.onClose])
+  return (
+    <div className="sheet-wrap" onClick={e => { if (e.target === e.currentTarget) props.onClose() }}>
+      <div className="sheet" role="dialog" aria-label="Vytvořit úkol">
+        <div className="sheethead"><h3>Vytvořit úkol</h3><button className="ghost small" onClick={props.onClose}>Zavřít</button></div>
+        <QuickAdd db={props.db} listId={props.listId} defaultToday={props.defaultToday} autoFocus startVoice={props.voice} onDone={props.onClose} />
+        <p className="muted small-text">Datum a čas se poznají z textu: „zítra v 9“, „ve středu“, „do 5. 12.“, priorita „!3“, štítek „#stavba“.</p>
+      </div>
+    </div>
+  )
+}
+
+function TaskSectionView({ s, db, showList, showMode, onOpen, openId }: { s: Section; db: DB; showList: boolean; showMode: boolean; onOpen: (id: string) => void; openId: string | null }) {
+  return (
+    <section className="section">
+      {s.title && <div className={'sectitle ' + (s.tone ?? '')}><span>{s.title}</span><span className="muted">{s.tasks.length || ''}</span></div>}
+      {s.tasks.length > 0 ? (
+        <div className="card">
+          {s.tasks.map(t => <TaskRow key={t.id} t={t} db={db} showList={showList} showMode={showMode} onOpen={onOpen} active={openId === t.id} />)}
+        </div>
+      ) : s.empty ? <div className="card empty">{s.empty}</div> : null}
+    </section>
+  )
+}
+
+function TaskRow({ t, db, showList, showMode, onOpen, active }: { t: Task; db: DB; showList: boolean; showMode: boolean; onOpen: (id: string) => void; active: boolean }) {
+  const list = db.lists.find(l => l.id === t.listId)
+  const due = dueLabel(t)
+  const subs = db.tasks.filter(s => s.parentId === t.id && !s.deleted)
+  return (
+    <div className={'row' + (t.done ? ' done' : '') + (active ? ' active' : '')}>
+      <Check done={t.done} priority={t.priority} onClick={() => actions.toggle(t.id)} label={t.title} />
+      <button className="rowmain" onClick={() => onOpen(t.id)}>
+        <span className="rowtitle">{t.title}</span>
+        <span className="meta">
+          {due && <span className={'due ' + due.tone}>{due.text}</span>}
+          {showList && list && <span className="ellipsis">{showMode && <span className="dot sm" style={{ background: MODE_ACCENT[list.mode] }} title={MODE_LABEL[list.mode]} />}{list.name}</span>}
+          {subs.length > 0 && <span>{subs.filter(s => s.done).length}/{subs.length}</span>}
+          {t.notes && <span aria-label="má poznámku">✎</span>}
+          {t.origin && t.source === 'feed' && <span className="badge">{t.origin}</span>}
+        </span>
+      </button>
+    </div>
+  )
+}
+
+function Check({ done, priority, onClick, label }: { done: boolean; priority: number; onClick: () => void; label: string }) {
+  return (
+    <button className={'check' + (done ? ' on' : '')} onClick={onClick} aria-label={(done ? 'Označit jako nehotové: ' : 'Hotovo: ') + label}>
+      <span style={done ? undefined : { borderColor: PRIORITY_COLORS[priority] }}>{done && <Icon name="tick" />}</span>
+    </button>
+  )
+}
+
+function TaskDetail({ task, db, onClose }: { task: Task; db: DB; onClose: () => void }) {
+  const subs = db.tasks.filter(s => s.parentId === task.id && !s.deleted).sort((a, b) => a.order - b.order)
+  const [newSub, setNewSub] = useState('')
+  const due = task.due ? new Date(task.due) : undefined
+  const dateVal = due ? toDateInput(due) : ''
+  const timeVal = due && task.hasTime ? due.toTimeString().slice(0, 5) : ''
+  const setDue = (date: string, time: string) => {
+    if (!date) return actions.updateTask(task.id, { due: undefined, hasTime: false })
+    const [y, m, d] = date.split('-').map(Number)
+    const dt = new Date(y, m - 1, d)
+    if (time) { const [hh, mm] = time.split(':').map(Number); dt.setHours(hh, mm) }
+    actions.updateTask(task.id, { due: dt.toISOString(), hasTime: !!time })
+  }
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => { ref.current?.focus() }, [task.id])
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
+  }, [onClose])
+
+  return (
+    <div className="detail-wrap" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
+      <div className="detail" ref={ref} tabIndex={-1} role="dialog" aria-label="Detail úkolu">
+        <div className="detailbar">
+          <button className="back" onClick={onClose}>‹ Zpět</button>
+          {task.origin && <span className="badge">{task.origin}</span>}
+        </div>
+        <div className="detailtitle">
+          <Check done={task.done} priority={task.priority} onClick={() => actions.toggle(task.id)} label={task.title} />
+          <textarea className="titleinput" rows={1} value={task.title} onChange={e => actions.updateTask(task.id, { title: e.target.value })} aria-label="Název úkolu" />
+        </div>
+        <div className="card fields">
+          <label className="field"><span>Termín</span>
+            <span className="inline"><input type="date" value={dateVal} onChange={e => setDue(e.target.value, timeVal)} />
+              <input type="time" value={timeVal} onChange={e => setDue(dateVal || toDateInput(new Date()), e.target.value)} aria-label="Čas" /></span>
+          </label>
+          <label className="field"><span>Priorita</span>
+            <select value={task.priority} onChange={e => actions.updateTask(task.id, { priority: Number(e.target.value) })}>
+              {PRIORITY_LABELS.map((l, i) => <option key={i} value={i}>{l}</option>)}
+            </select>
+          </label>
+          <label className="field"><span>Seznam</span>
+            <select value={task.listId} onChange={e => actions.updateTask(task.id, { listId: e.target.value })}>
+              {[...db.lists].sort((a, b) => a.order - b.order).map(l => <option key={l.id} value={l.id}>{l.name} ({MODE_LABEL[l.mode]})</option>)}
+            </select>
+          </label>
+          {task.assignee && <div className="field"><span>Odpovídá</span><span className="muted">{task.assignee}</span></div>}
+          {task.tags.length > 0 && <div className="field"><span>Štítky</span><span className="muted">{task.tags.map(t => '#' + t).join(' ')}</span></div>}
+        </div>
+
+        <div className="sectitle">Podúkoly</div>
+        <div className="card">
+          {subs.map(s => (
+            <div key={s.id} className={'row' + (s.done ? ' done' : '')}>
+              <Check done={s.done} priority={0} onClick={() => actions.toggle(s.id)} label={s.title} />
+              <input className="subinput" value={s.title} onChange={e => actions.updateTask(s.id, { title: e.target.value })} aria-label="Podúkol" />
+              <button className="ghost small" onClick={() => actions.deleteTask(s.id)} aria-label={'Smazat ' + s.title}>×</button>
+            </div>
+          ))}
+          <form className="row" onSubmit={e => { e.preventDefault(); if (newSub.trim()) { actions.addTask({ title: newSub.trim(), listId: task.listId, parentId: task.id, order: subs.length }); setNewSub('') } }}>
+            <span className="plus">+</span>
+            <input className="subinput" placeholder="Přidat podúkol" value={newSub} onChange={e => setNewSub(e.target.value)} />
+          </form>
+        </div>
+
+        <div className="sectitle">Poznámka</div>
+        <textarea className="card notes" rows={5} value={task.notes} onChange={e => actions.updateTask(task.id, { notes: e.target.value })} placeholder="Poznámka" />
+
+        {task.link && <a className="linkbtn" href={task.link} target="_blank" rel="noreferrer">Otevřít v aplikaci zdroje ↗</a>}
+        <button className="danger" onClick={() => { actions.deleteTask(task.id); onClose() }}>Smazat úkol</button>
+      </div>
+    </div>
+  )
+}
+
+function Settings({ db }: { db: DB }) {
+  const [msg, setMsg] = useState<string>('')
+  const run = async (files: FileList | null, fn: (text: string, name: string) => string) => {
+    if (!files?.length) return
+    const out: string[] = []
+    for (const f of Array.from(files)) {
+      try { out.push(fn(await f.text(), f.name)) } catch (e) { out.push((e as Error).message) }
+    }
+    setMsg(out.join('\n'))
+  }
+  const apps = feedApps(db)
+  return (
+    <div className="stack settings">
+      <DriveSync onMessage={setMsg} />
+
+      <section className="card pad">
+        <h3>Import zálohy z TickTicku</h3>
+        <p className="muted">V TickTicku otevři Nastavení, Účet a Vytvořit zálohu. Vzniklý soubor CSV vyber tady. Opakovaný import nic nezdvojí.</p>
+        <input type="file" accept=".csv,text/csv" onChange={e => run(e.target.files, text => {
+          let r = { added: 0, updated: 0, lists: 0 }
+          mutate(d => { r = importTickTick(d, text) })
+          return `TickTick: přidáno ${r.added} úkolů, aktualizováno ${r.updated}, nových seznamů ${r.lists}.`
+        })} />
+      </section>
+
+      <section className="card pad">
+        <h3>Úkoly ze zakázek, od Clauda a Gemini</h3>
+        <p className="muted">Soubory <code>ukoly-*.json</code> ze složky Ukolnicek na Google Drive. Po připojení Google Drive se načítají samy, do té doby je můžeš vybrat ručně.</p>
+        <input type="file" accept=".json,application/json" multiple onChange={e => run(e.target.files, (text, name) => {
+          let r = { added: 0, updated: 0, lists: 0, app: '' }
+          mutate(d => { r = importFeed(d, text, name) })
+          return `${r.app}: přidáno ${r.added}, aktualizováno ${r.updated}.`
+        })} />
+        {apps.length > 0 && <>
+          <p className="muted">Odškrtnuté úkoly zpět do aplikací (soubor ulož do stejné složky):</p>
+          <div className="chips">{apps.map(a => <button key={a} className="small" onClick={() => download(`hotovo-${a}.json`, buildDoneFile(db, a))}>hotovo-{a}.json</button>)}</div>
+        </>}
+      </section>
+
+      <section className="card pad">
+        <h3>Záloha</h3>
+        <p className="muted">{db.tasks.filter(t => !t.deleted).length} úkolů v {db.lists.length} seznamech.</p>
+        <div className="chips">
+          <button className="small" onClick={() => download(`ukolnicek-zaloha-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(db, null, 1))}>Stáhnout zálohu</button>
+        </div>
+      </section>
+
+      {msg && <pre className="card pad msg" role="status">{msg}</pre>}
+    </div>
+  )
+}
+
+/* ---------------- pomocníci ---------------- */
+
+function openCount(db: DB, listId: string) { return db.tasks.filter(t => t.listId === listId && !t.done && !t.deleted && !t.parentId).length }
+function todayCount(ts: Task[]) {
+  const end = new Date(); end.setHours(24, 0, 0, 0)
+  return ts.filter(t => !t.done && t.due && new Date(t.due) < end).length
+}
+function cap(s: string) { return s.charAt(0).toUpperCase() + s.slice(1) }
+function toDateInput(d: Date) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+function download(name: string, text: string) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+
+type IconName = 'sun' | 'week' | 'list' | 'gear' | 'tick' | 'mic'
+function Icon({ name }: { name: IconName }) {
+  const p = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true }
+  switch (name) {
+    case 'sun': return <svg {...p}><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
+    case 'week': return <svg {...p}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4M10 14h4l-2 4" /></svg>
+    case 'list': return <svg {...p}><path d="M8 6h13M8 12h13M8 18h13" /><circle cx="3.5" cy="6" r="1" /><circle cx="3.5" cy="12" r="1" /><circle cx="3.5" cy="18" r="1" /></svg>
+    case 'gear': return <svg {...p}><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
+    case 'mic': return <svg {...p}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6" /></svg>
+    case 'tick': return <svg {...p} width={14} height={14} strokeWidth={3}><path d="M5 12l5 5 9-10" /></svg>
+  }
+}

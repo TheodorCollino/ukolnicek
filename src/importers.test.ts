@@ -1,0 +1,72 @@
+import { emptyDB } from './model'
+import { importTickTick, importFeed, buildDoneFile, parseCSV, normalizeDate } from './importers'
+
+const TT = `"Date: 2026-11-28+0000"
+"Version: 7.1"
+"Status:
+0 Normal
+1 Completed
+2 Archived"
+"Folder Name","List Name","Title","Kind","Tags","Content","Is Check list","Start Date","Due Date","Reminder","Repeat","Priority","Status","Created Time","Completed Time","Order","Timezone","Is All Day","Is Floating","Column Name","Column Order","View Mode","taskId","parentId"
+"","🏡OSOBNÍ","Zaplatit internet","TEXT","domov","Poznámka, s čárkou","N","","2026-11-27T23:00:00+0000","","","5","0","2026-11-01T10:00:00+0000","","1","Europe/Prague","true","false","","","list","a1",""
+"","💼Kancelář","Připravit KD","CHECKLIST","","▫Fotky
+▪Zápis","Y","","2026-12-01T09:00:00+0000","","","3","0","2026-11-01T10:00:00+0000","","2","Europe/Prague","false","false","","","list","a2",""
+"","Inbox","Hotová věc","TEXT","","","N","","","","","0","1","2026-11-01T10:00:00+0000","2026-11-20T10:00:00+0000","3","Europe/Prague","false","false","","","list","a3",""
+"","Inbox","Archiv","TEXT","","","N","","","","","0","2","2026-11-01T10:00:00+0000","","4","Europe/Prague","false","false","","","list","a4",""
+`
+
+test('CSV parser zvládne uvozovky a víceřádková pole', () => {
+  const r = parseCSV('a,"b ""x""","c\nd"\n1,2,3')
+  expect(r).toEqual([['a', 'b "x"', 'c\nd'], ['1', '2', '3']])
+})
+
+test('datum s +0000', () => {
+  expect(normalizeDate('2026-12-01T09:00:00+0000')).toBe('2026-12-01T09:00:00.000Z')
+})
+
+test('import zálohy z TickTicku', () => {
+  const db = emptyDB()
+  const r = importTickTick(db, TT)
+  expect(r.lists).toBe(2)
+  const top = db.tasks.filter(t => !t.parentId)
+  expect(top.map(t => t.title)).toEqual(['Zaplatit internet', 'Připravit KD', 'Hotová věc'])
+  const pay = top[0]
+  expect(pay.priority).toBe(3)
+  expect(pay.hasTime).toBe(false)
+  expect(pay.tags).toEqual(['domov'])
+  expect(pay.notes).toBe('Poznámka, s čárkou')
+  expect(db.lists.find(l => l.id === pay.listId)!.mode).toBe('personal')
+  const kd = top[1]
+  expect(db.lists.find(l => l.id === kd.listId)!.mode).toBe('work')
+  const subs = db.tasks.filter(t => t.parentId === kd.id)
+  expect(subs.map(s => [s.title, s.done])).toEqual([['Fotky', false], ['Zápis', true]])
+  expect(top[2].done).toBe(true)
+  // opakovaný import nic nezdvojí
+  const again = importTickTick(db, TT)
+  expect(again.added).toBe(0)
+  expect(db.tasks.length).toBe(5)
+})
+
+test('import úkolů ze zakázek a soubor hotovo', () => {
+  const db = emptyDB()
+  const feed = JSON.stringify({
+    aplikace: 'work-zakazky', verze_formatu: 1,
+    ukoly: [
+      { id: 'z-z27', zakazka_id: 'z27', zakazka_nazev: 'Tesco Praha 9', typ: 'workflow', nazev: 'Nacenit JP', termin: '2026-12-02', priorita: 2, stav: 'otevreno', odkaz: 'https://example.com' },
+      { id: 't-t1', zakazka_id: '', zakazka_nazev: '', typ: 'jiny', nazev: 'PNHB konstrukce', termin: null, stav: 'otevreno' },
+      { id: 't-t2', nazev: 'Smazaný', stav: 'smazano' },
+    ],
+  })
+  const r = importFeed(db, feed)
+  expect(r.added).toBe(2)
+  expect(db.lists.map(l => l.name)).toContain('Tesco Praha 9')
+  expect(db.lists.map(l => l.name)).toContain('work-zakazky (ostatní)')
+  const t = db.tasks.find(t => t.title === 'Nacenit JP')!
+  expect(new Date(t.due!).getDate()).toBe(2)
+  t.done = true; t.doneAt = '2026-11-28T10:00:00.000Z'
+  // nový import stejného souboru odškrtnutí nezruší
+  importFeed(db, feed)
+  expect(db.tasks.find(t => t.title === 'Nacenit JP')!.done).toBe(true)
+  const done = JSON.parse(buildDoneFile(db, 'work-zakazky'))
+  expect(done.hotovo).toEqual([{ id: 'z-z27', hotovo_v: '2026-11-28T10:00:00.000Z' }])
+})

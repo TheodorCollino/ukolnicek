@@ -1,0 +1,205 @@
+import { useEffect, useState } from 'react'
+import { DB, List, Task } from './model'
+import { getDB, getPref, mutate, replaceDB, setOnChange, setPref } from './store'
+import { buildDoneFile, feedApps, importFeed } from './importers'
+import { GOOGLE_CLIENT_ID } from './config'
+
+/*
+ * Synchronizace přes Google Drive, bez vlastního serveru.
+ * Složka "Ukolnicek" v Mém disku:
+ *   ukolnicek-data.json   data aplikace (sdílí Mac, iPhone i iPad)
+ *   ukoly-<zdroj>.json    úkoly od jiných aplikací, Clauda nebo Gemini (jen čteme)
+ *   hotovo-<zdroj>.json   úkoly odškrtnuté v Úkolníčku (jen zapisujeme)
+ */
+
+const FOLDER = 'Ukolnicek'
+const DATA_FILE = 'ukolnicek-data.json'
+const SCOPE = 'https://www.googleapis.com/auth/drive'
+const API = 'https://www.googleapis.com/drive/v3'
+const UPLOAD = 'https://www.googleapis.com/upload/drive/v3'
+
+/** Sloučí dvě verze dat: u každého úkolu a seznamu vyhrává novější změna. */
+export function mergeDB(a: DB, b: DB): DB {
+  const pick = <T extends { id: string; updatedAt: string }>(x: T[], y: T[]) => {
+    const m = new Map<string, T>()
+    for (const it of [...x, ...y]) {
+      const cur = m.get(it.id)
+      if (!cur || it.updatedAt > cur.updatedAt) m.set(it.id, it)
+    }
+    return [...m.values()]
+  }
+  return { version: 1, lists: pick<List>(a.lists, b.lists), tasks: pick<Task>(a.tasks, b.tasks) }
+}
+
+/* ---------- přihlášení přes Google Identity Services ---------- */
+
+declare global {
+  interface Window { google?: any }
+}
+
+let token: { value: string; exp: number } | null = null
+let tokenClient: any = null
+
+function loadGis(): Promise<void> {
+  if (window.google?.accounts?.oauth2) return Promise.resolve()
+  return new Promise((res, rej) => {
+    const s = document.createElement('script')
+    s.src = 'https://accounts.google.com/gsi/client'
+    s.onload = () => res(); s.onerror = () => rej(new Error('Nepodařilo se načíst přihlášení Google.'))
+    document.head.appendChild(s)
+  })
+}
+
+async function getToken(interactive: boolean): Promise<string> {
+  if (token && token.exp > Date.now() + 60_000) return token.value
+  await loadGis()
+  return new Promise((resolve, reject) => {
+    tokenClient = window.google.accounts.oauth2.initTokenClient({
+      client_id: GOOGLE_CLIENT_ID,
+      scope: SCOPE,
+      callback: (r: any) => {
+        if (r.error) return reject(new Error(r.error_description || r.error))
+        token = { value: r.access_token, exp: Date.now() + (Number(r.expires_in) || 3600) * 1000 }
+        setPref('drive-connected', true)
+        resolve(token.value)
+      },
+      error_callback: (e: any) => reject(new Error(e?.message || 'Přihlášení se nepovedlo.')),
+    })
+    tokenClient.requestAccessToken({ prompt: interactive ? 'consent' : '' })
+  })
+}
+
+async function api(path: string, init: RequestInit = {}, base = API) {
+  const t = await getToken(false)
+  const r = await fetch(base + path, { ...init, headers: { Authorization: `Bearer ${t}`, ...(init.headers || {}) } })
+  if (!r.ok) throw new Error(`Google Drive: ${r.status} ${await r.text()}`)
+  return r
+}
+
+async function findFolder(): Promise<string> {
+  const q = encodeURIComponent(`name='${FOLDER}' and mimeType='application/vnd.google-apps.folder' and 'root' in parents and trashed=false`)
+  const j = await (await api(`/files?q=${q}&fields=files(id)`)).json()
+  if (j.files?.length) return j.files[0].id
+  const created = await (await api('/files?fields=id', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: FOLDER, mimeType: 'application/vnd.google-apps.folder' }),
+  })).json()
+  return created.id
+}
+
+async function listFolder(folderId: string): Promise<{ id: string; name: string; modifiedTime: string }[]> {
+  const q = encodeURIComponent(`'${folderId}' in parents and trashed=false`)
+  const j = await (await api(`/files?q=${q}&fields=files(id,name,modifiedTime)&pageSize=200`)).json()
+  return j.files ?? []
+}
+
+const download = async (id: string) => (await api(`/files/${id}?alt=media`)).text()
+
+async function upload(folderId: string, name: string, existingId: string | undefined, text: string) {
+  const blob = new Blob([text], { type: 'application/json' })
+  if (existingId) {
+    await api(`/files/${existingId}?uploadType=media`, { method: 'PATCH', body: blob, headers: { 'Content-Type': 'application/json' } }, UPLOAD)
+    return
+  }
+  const meta = { name, parents: [folderId], mimeType: 'application/json' }
+  const form = new FormData()
+  form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }))
+  form.append('file', blob)
+  await api('/files?uploadType=multipart', { method: 'POST', body: form }, UPLOAD)
+}
+
+/* ---------- jeden běh synchronizace ---------- */
+
+let running: Promise<string> | null = null
+
+export function syncNow(): Promise<string> {
+  if (!running) running = doSync().finally(() => { running = null })
+  return running
+}
+
+async function doSync(): Promise<string> {
+  const folderId = await findFolder()
+  const files = await listFolder(folderId)
+  const byName = new Map(files.map(f => [f.name, f]))
+
+  // 1) data aplikace: sloučit s Google Drive
+  const remote = byName.get(DATA_FILE)
+  if (remote) {
+    const remoteDB = JSON.parse(await download(remote.id)) as DB
+    replaceDB(mergeDB(getDB(), remoteDB))
+  }
+
+  // 2) úkoly od ostatních zdrojů
+  const notes: string[] = []
+  const seen = getPref<Record<string, string>>('feed-seen', {})
+  for (const f of files.filter(f => /^ukoly-.*\.json$/.test(f.name))) {
+    if (seen[f.name] === f.modifiedTime) continue
+    try {
+      const text = await download(f.id)
+      let r = { added: 0, updated: 0, app: '' } as { added: number; updated: number; app: string }
+      mutate(d => { r = importFeed(d, text, f.name) as typeof r })
+      seen[f.name] = f.modifiedTime
+      if (r.added) notes.push(`${r.app}: ${r.added} nových úkolů`)
+    } catch (e) { notes.push((e as Error).message) }
+  }
+  setPref('feed-seen', seen)
+
+  // 3) uložit data a soubory hotovo-*
+  const db = getDB()
+  await upload(folderId, DATA_FILE, remote?.id, JSON.stringify(db))
+  for (const app of feedApps(db)) {
+    const name = `hotovo-${app}.json`
+    await upload(folderId, name, byName.get(name)?.id, buildDoneFile(db, app))
+  }
+  setPref('last-sync', new Date().toISOString())
+  return notes.length ? notes.join('\n') : 'Synchronizováno.'
+}
+
+/* ---------- automatika a karta v Nastavení ---------- */
+
+let started = false
+export function startAutoSync(onStatus: (s: string) => void) {
+  if (started || !GOOGLE_CLIENT_ID || !getPref('drive-connected', false)) return
+  started = true
+  const tick = () => { if (document.visibilityState === 'visible') syncNow().then(onStatus).catch(e => onStatus('Chyba: ' + e.message)) }
+  let t: ReturnType<typeof setTimeout> | undefined
+  setOnChange(() => { clearTimeout(t); t = setTimeout(tick, 4000) })
+  document.addEventListener('visibilitychange', tick)
+  setInterval(tick, 2 * 60_000)
+  tick()
+}
+
+export function DriveSync({ onMessage }: { onMessage: (s: string) => void }) {
+  const [status, setStatus] = useState('')
+  const connected = getPref('drive-connected', false)
+  const last = getPref<string | null>('last-sync', null)
+  useEffect(() => { startAutoSync(setStatus) }, [])
+
+  if (!GOOGLE_CLIENT_ID) {
+    return (
+      <section className="card pad">
+        <h3>Synchronizace přes Google Drive</h3>
+        <p className="muted">Zatím není nastavená, takže data zůstávají jen v tomto prohlížeči. Zapne se po registraci aplikace v Google Cloud.</p>
+      </section>
+    )
+  }
+  const connect = async () => {
+    try {
+      await getToken(true)
+      setStatus('Připojeno, synchronizuji…')
+      const r = await syncNow(); setStatus(r); onMessage(r)
+      startAutoSync(setStatus)
+    } catch (e) { setStatus('Chyba: ' + (e as Error).message) }
+  }
+  return (
+    <section className="card pad">
+      <h3>Synchronizace přes Google Drive</h3>
+      <p className="muted">Data jsou ve složce Ukolnicek na tvém Google Drive. Tam si je čtou i Mac, iPhone a iPad.</p>
+      <div className="chips">
+        <button className="primary small" onClick={connect}>{connected ? 'Synchronizovat teď' : 'Připojit Google Drive'}</button>
+        {last && <span className="muted">Naposledy {new Date(last).toLocaleString('cs-CZ')}</span>}
+      </div>
+      {status && <p className="muted" role="status">{status}</p>}
+    </section>
+  )
+}

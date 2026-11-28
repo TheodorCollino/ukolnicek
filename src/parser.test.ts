@@ -1,0 +1,47 @@
+import { parseQuickAdd } from './parser'
+
+// sobota 28. 11. 2026, 10:00
+const NOW = new Date(2026, 10, 28, 10, 0)
+const ymd = (d?: Date) => d ? `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}` : undefined
+
+test('zítra v 9', () => {
+  const r = parseQuickAdd('Zavolat účetní zítra v 9', NOW)
+  expect(r.title).toBe('Zavolat účetní')
+  expect(ymd(r.due)).toBe('2026-11-29')
+  expect(r.hasTime).toBe(true)
+  expect(r.due!.getHours()).toBe(9)
+})
+
+test('datum, priorita, štítek', () => {
+  const r = parseQuickAdd('Faktura Enesa do 5. 12. !3 #fakturace', NOW)
+  expect(r.title).toBe('Faktura Enesa')
+  expect(ymd(r.due)).toBe('2026-12-5')
+  expect(r.priority).toBe(3)
+  expect(r.tags).toEqual(['fakturace'])
+  expect(r.hasTime).toBe(false)
+})
+
+test('den v týdnu s časem', () => {
+  const r = parseQuickAdd('Porada v pondělí v 8:30', NOW)
+  expect(r.title).toBe('Porada')
+  expect(ymd(r.due)).toBe('2026-11-30')
+  expect(r.due!.getMinutes()).toBe(30)
+})
+
+test('ve středu, příští týden, minulé datum', () => {
+  expect(ymd(parseQuickAdd('Kontrolní den ve středu', NOW).due)).toBe('2026-12-2')
+  expect(ymd(parseQuickAdd('Objednat dárky příští týden', NOW).due)).toBe('2026-11-30')
+  expect(ymd(parseQuickAdd('Výročí 3.1.', NOW).due)).toBe('2027-1-3')
+})
+
+test('bez termínu nechá text beze změny', () => {
+  const r = parseQuickAdd('Koupit mléko', NOW)
+  expect(r.title).toBe('Koupit mléko')
+  expect(r.due).toBeUndefined()
+})
+
+test('slova uvnitř jiných slov se neberou', () => {
+  const r = parseQuickAdd('Dnesní zápis z porady', NOW)
+  expect(r.due).toBeUndefined()
+  expect(r.title).toBe('Dnesní zápis z porady')
+})

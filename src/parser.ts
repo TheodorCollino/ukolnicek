@@ -1,0 +1,93 @@
+/**
+ * Rozpozná z českého textu termín, čas, prioritu a štítky.
+ * "Zavolat účetní zítra v 9", "Faktura Enesa do 5. 12. !3 #fakturace", "Porada v pondělí v 8:30".
+ */
+export interface Parsed {
+  title: string
+  due?: Date
+  hasTime: boolean
+  priority: number
+  tags: string[]
+}
+
+const WEEKDAYS: [string, number][] = [
+  ['pondělí', 1], ['úterý', 2], ['středu', 3], ['středa', 3], ['čtvrtek', 4],
+  ['pátek', 5], ['sobotu', 6], ['sobota', 6], ['neděli', 0], ['neděle', 0],
+]
+
+// Hranice slova, která funguje i s diakritikou.
+const B = '(?<=^|\\s)'
+const E = '(?=\\s|$)'
+
+function startOfDay(d: Date) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x }
+function addDays(d: Date, n: number) { const x = new Date(d); x.setDate(x.getDate() + n); return x }
+
+export function parseQuickAdd(input: string, now = new Date()): Parsed {
+  let text = input
+  const tags: string[] = []
+  let priority = 0
+  let day: Date | undefined
+  let hour: number | undefined
+  let minute = 0
+  const today = startOfDay(now)
+
+  const take = (re: RegExp): RegExpMatchArray | null => {
+    const m = text.match(re)
+    if (m) text = text.replace(re, ' ')
+    return m
+  }
+
+  // štítky
+  text = text.replace(new RegExp(B + '#([\\p{L}\\p{N}_-]+)', 'gu'), (_, t) => { tags.push(t); return ' ' })
+
+  // priorita !1..!3
+  let m = take(new RegExp(B + '!([0-3])' + E, 'u'))
+  if (m) priority = Number(m[1])
+
+  // čas
+  m = take(new RegExp(B + '(?:v|ve)\\s+(\\d{1,2})(?:[:.](\\d{2}))?' + E, 'iu'))
+  if (!m) m = take(new RegExp(B + '(\\d{1,2}):(\\d{2})' + E, 'u'))
+  if (m && Number(m[1]) < 24) { hour = Number(m[1]); minute = Number(m[2] ?? 0) }
+
+  // relativní dny
+  for (const [w, off] of [['pozítří', 2], ['zítra', 1], ['dnes', 0], ['dneska', 0]] as const) {
+    if (take(new RegExp(B + w + E, 'iu'))) { day = addDays(today, off); break }
+  }
+
+  // příští týden = pondělí
+  if (!day && take(new RegExp(B + 'příští\\s+týden' + E, 'iu'))) {
+    const diff = ((8 - today.getDay()) % 7) || 7
+    day = addDays(today, diff)
+  }
+
+  // dny v týdnu
+  if (!day) {
+    for (const [name, wd] of WEEKDAYS) {
+      if (take(new RegExp(B + '(?:(?:v|ve)\\s+)?' + name + E, 'iu'))) {
+        const diff = ((wd - today.getDay() + 7) % 7) || 7
+        day = addDays(today, diff)
+        break
+      }
+    }
+  }
+
+  // datum 5. 12. / 5.12. / 5. 12. 2027
+  if (!day) {
+    m = take(new RegExp(B + '(?:do\\s+)?(\\d{1,2})\\.\\s?(\\d{1,2})\\.(?:\\s?(\\d{4}))?' + E, 'iu'))
+    if (m) {
+      let year = m[3] ? Number(m[3]) : today.getFullYear()
+      let d = new Date(year, Number(m[2]) - 1, Number(m[1]))
+      if (!m[3] && d < today) d = new Date(++year, Number(m[2]) - 1, Number(m[1]))
+      day = d
+    }
+  }
+
+  if (hour !== undefined && !day) day = today
+  let due: Date | undefined
+  if (day) {
+    due = new Date(day)
+    if (hour !== undefined) due.setHours(hour, minute, 0, 0)
+  }
+
+  return { title: text.replace(/\s+/g, ' ').trim(), due, hasTime: hour !== undefined, priority, tags }
+}

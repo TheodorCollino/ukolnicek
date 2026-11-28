@@ -1,0 +1,98 @@
+import { useSyncExternalStore } from 'react'
+import { DB, List, Task, emptyDB, now, INBOX_ID } from './model'
+import { newTask } from './importers'
+
+const KEY = 'ukolnicek-db-v1'
+type Listener = () => void
+
+function load(): DB {
+  try {
+    const raw = localStorage.getItem(KEY)
+    if (raw) {
+      const db = JSON.parse(raw) as DB
+      if (!db.lists.some(l => l.id === INBOX_ID)) db.lists.unshift(emptyDB().lists[0])
+      return db
+    }
+  } catch { /* prázdné nebo nedostupné úložiště */ }
+  return emptyDB()
+}
+
+let db: DB = load()
+const listeners = new Set<Listener>()
+let saveTimer: ReturnType<typeof setTimeout> | undefined
+
+function commit() {
+  db = { ...db, lists: [...db.lists], tasks: [...db.tasks] }
+  listeners.forEach(l => l())
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => {
+    try { localStorage.setItem(KEY, JSON.stringify(db)) } catch { /* plné úložiště */ }
+    onChange?.()
+  }, 150)
+}
+
+/** Volá se po každé uložené změně (synchronizace s Google Drive). */
+let onChange: (() => void) | undefined
+export function setOnChange(fn: () => void) { onChange = fn }
+
+export function getDB() { return db }
+export function replaceDB(next: DB) { db = next; commit() }
+
+export function useDB(): DB {
+  return useSyncExternalStore(l => { listeners.add(l); return () => listeners.delete(l) }, () => db)
+}
+
+/** Změna databáze uvnitř funkce, pak uložení. */
+export function mutate(fn: (d: DB) => void) { fn(db); commit() }
+
+export const actions = {
+  addTask(p: Partial<Task>) {
+    const t = newTask(p)
+    mutate(d => { d.tasks.push(t) })
+    return t
+  },
+  updateTask(id: string, p: Partial<Task>) {
+    mutate(d => {
+      const i = d.tasks.findIndex(t => t.id === id)
+      if (i >= 0) d.tasks[i] = { ...d.tasks[i], ...p, updatedAt: now() }
+    })
+  },
+  toggle(id: string) {
+    const t = db.tasks.find(t => t.id === id)
+    if (!t) return
+    actions.updateTask(id, { done: !t.done, doneAt: !t.done ? now() : undefined })
+  },
+  deleteTask(id: string) {
+    mutate(d => {
+      const ids = new Set([id, ...d.tasks.filter(t => t.parentId === id).map(t => t.id)])
+      d.tasks = d.tasks.map(t => ids.has(t.id) ? { ...t, deleted: true, updatedAt: now() } : t)
+    })
+  },
+  addList(p: Partial<List>) {
+    const l: List = { id: crypto.randomUUID(), name: 'Nový seznam', color: '#2F5FD0', mode: 'personal', source: 'local', order: db.lists.length, updatedAt: now(), ...p }
+    mutate(d => { d.lists.push(l) })
+    return l
+  },
+  updateList(id: string, p: Partial<List>) {
+    mutate(d => {
+      const i = d.lists.findIndex(l => l.id === id)
+      if (i >= 0) d.lists[i] = { ...d.lists[i], ...p, updatedAt: now() }
+    })
+  },
+  deleteList(id: string) {
+    if (id === INBOX_ID) return
+    mutate(d => {
+      d.lists = d.lists.filter(l => l.id !== id)
+      d.tasks = d.tasks.map(t => t.listId === id ? { ...t, listId: INBOX_ID, updatedAt: now() } : t)
+    })
+  },
+}
+
+/* ---------- drobná nastavení jen pro toto zařízení ---------- */
+
+export function getPref<T>(key: string, fallback: T): T {
+  try { const v = localStorage.getItem('ukolnicek-pref-' + key); return v ? JSON.parse(v) : fallback } catch { return fallback }
+}
+export function setPref(key: string, v: unknown) {
+  try { localStorage.setItem('ukolnicek-pref-' + key, JSON.stringify(v)) } catch { /* ignore */ }
+}
