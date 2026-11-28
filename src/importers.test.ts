@@ -1,5 +1,5 @@
 import { emptyDB } from './model'
-import { importTickTick, importFeed, buildDoneFile, parseCSV, normalizeDate } from './importers'
+import { importTickTick, importFeed, buildDoneFile, parseCSV, normalizeDate, newTask } from './importers'
 
 const TT = `"Date: 2026-11-28+0000"
 "Version: 7.1"
@@ -69,4 +69,14 @@ test('import úkolů ze zakázek a soubor hotovo', () => {
   expect(db.tasks.find(t => t.title === 'Nacenit JP')!.done).toBe(true)
   const done = JSON.parse(buildDoneFile(db, 'work-zakazky'))
   expect(done.hotovo).toEqual([{ id: 'z-z27', hotovo_v: '2026-11-28T10:00:00.000Z' }])
+})
+
+import { emptyDB as _empty } from './model'
+import { visibleTasks } from './views'
+it('úkol v Inboxu se ukáže jen ve svém režimu a ve Vše', () => {
+  const db = _empty()
+  db.tasks.push(newTask({ title: 'osobní', mode: 'personal' }), newTask({ title: 'pracovní', mode: 'work' }))
+  expect(visibleTasks(db, 'personal').map(t => t.title)).toEqual(['osobní'])
+  expect(visibleTasks(db, 'work').map(t => t.title)).toEqual(['pracovní'])
+  expect(visibleTasks(db, 'both')).toHaveLength(2)
 })

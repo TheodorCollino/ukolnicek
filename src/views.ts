@@ -1,4 +1,4 @@
-import { DB, Mode, Task, inMode } from './model'
+import { DB, Mode, Task, inMode, taskMode } from './model'
 
 export interface Section { id: string; title: string; tone?: 'red' | 'muted'; tasks: Task[]; empty?: string }
 
@@ -7,7 +7,7 @@ const add = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate
 
 export function visibleTasks(db: DB, mode: Mode): Task[] {
   const listMode = new Map(db.lists.map(l => [l.id, l.mode]))
-  return db.tasks.filter(t => !t.deleted && !t.parentId && inMode(listMode.get(t.listId) ?? 'both', mode))
+  return db.tasks.filter(t => !t.deleted && !t.parentId && inMode(taskMode(t, listMode.get(t.listId)), mode))
 }
 
 export function sortTasks(ts: Task[]): Task[] {
@@ -55,8 +55,9 @@ export function weekSections(ts: Task[], now = new Date()): Section[] {
   return s
 }
 
-export function listSections(db: DB, listId: string): Section[] {
-  const ts = db.tasks.filter(t => t.listId === listId && !t.parentId && !t.deleted)
+export function listSections(db: DB, listId: string, mode: Mode = 'both'): Section[] {
+  const lm = db.lists.find(l => l.id === listId)?.mode
+  const ts = db.tasks.filter(t => t.listId === listId && !t.parentId && !t.deleted && inMode(taskMode(t, lm), mode))
   const open = sortTasks(ts.filter(t => !t.done))
   const done = ts.filter(t => t.done).sort((a, b) => (b.doneAt ?? '').localeCompare(a.doneAt ?? '')).slice(0, 30)
   const s: Section[] = [{ id: 'open', title: '', tasks: open, empty: 'Seznam je prázdný.' }]

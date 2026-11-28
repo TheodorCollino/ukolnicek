@@ -35,7 +35,7 @@ export default function App() {
   if (view.kind === 'week') { title = 'Příštích 7 dní'; sub = 'Všechno naplánované, nejdřív nejbližší'; sections = weekSections(tasks) }
   if (view.kind === 'lists') { title = 'Seznamy'; sub = MODE_LABEL[mode] === 'Oba režimy' ? 'Všechny seznamy' : MODE_LABEL[mode] }
   if (view.kind === 'settings') { title = 'Nastavení'; sub = 'Import, záloha a synchronizace' }
-  if (currentList) { title = currentList.name; sub = `${MODE_LABEL[currentList.mode]} · ${openCount(db, currentList.id)} nedokončených`; sections = listSections(db, currentList.id) }
+  if (currentList) { title = currentList.name; sub = `${MODE_LABEL[currentList.mode]} · ${openCount(db, currentList.id)} nedokončených`; sections = listSections(db, currentList.id, mode) }
 
   const openTask = openId ? db.tasks.find(t => t.id === openId && !t.deleted) : undefined
   const defaultList = currentList?.id ?? INBOX_ID
@@ -81,7 +81,7 @@ export default function App() {
         </div>
       </main>
 
-      {composer && <Composer db={db} listId={defaultList} defaultToday={defaultToday} voice={composer === 'voice'} onClose={() => setComposer(null)} />}
+      {composer && <Composer db={db} mode={mode} listId={defaultList} defaultToday={defaultToday} voice={composer === 'voice'} onClose={() => setComposer(null)} />}
       {!openTask && !composer && (
         <div className="fabs">
           <button className="mic big" onClick={() => setComposer('voice')} aria-label="Vytvořit úkol hlasem"><Icon name="mic" /></button>
@@ -208,7 +208,7 @@ function DeleteList({ list }: { list: List }) {
     : <button className="danger small" onClick={() => setSure(true)}>Smazat seznam</button>
 }
 
-function QuickAdd({ db, listId, defaultToday, autoFocus, startVoice, onDone }: { db: DB; listId: string; defaultToday: boolean; autoFocus?: boolean; startVoice?: boolean; onDone?: () => void }) {
+function QuickAdd({ db, mode, listId, defaultToday, autoFocus, startVoice, onDone }: { db: DB; mode: Mode; listId: string; defaultToday: boolean; autoFocus?: boolean; startVoice?: boolean; onDone?: () => void }) {
   const [text, setText] = useState('')
   const [listening, setListening] = useState(false)
   const [hint, setHint] = useState('')
@@ -216,11 +216,14 @@ function QuickAdd({ db, listId, defaultToday, autoFocus, startVoice, onDone }: {
   const recRef = useRef<any>(null)
   const parsed = parseQuickAdd(text)
   const list = db.lists.find(l => l.id === listId)
+  const shared = !list || list.mode === 'both'
+  const [taskMode, setTaskMode] = useState<Mode>(mode === 'both' ? 'personal' : mode)
+  useEffect(() => { if (mode !== 'both') setTaskMode(mode) }, [mode])
   const submit = () => {
     if (!parsed.title) return
     let due = parsed.due
     if (!due && defaultToday) { due = new Date(); due.setHours(0, 0, 0, 0) }
-    actions.addTask({ title: parsed.title, due: due?.toISOString(), hasTime: parsed.hasTime, priority: parsed.priority, tags: parsed.tags, listId })
+    actions.addTask({ title: parsed.title, due: due?.toISOString(), hasTime: parsed.hasTime, priority: parsed.priority, tags: parsed.tags, listId, ...(shared ? { mode: taskMode } : {}) })
     setText('')
     onDone?.()
   }
@@ -255,6 +258,9 @@ function QuickAdd({ db, listId, defaultToday, autoFocus, startVoice, onDone }: {
           {parsed.priority > 0 && <span className="chip" style={{ color: PRIORITY_COLORS[parsed.priority] }}>{PRIORITY_LABELS[parsed.priority]} priorita</span>}
           {parsed.tags.map(t => <span key={t} className="chip">#{t}</span>)}
           {text && <span className="chip muted">{list?.name}</span>}
+          {text && shared && (['personal', 'work'] as Mode[]).map(m => (
+            <button key={m} type="button" className={'chip' + (taskMode === m ? ' on' : '')} aria-pressed={taskMode === m} onClick={() => setTaskMode(m)}>{MODE_LABEL[m]}</button>
+          ))}
           {text && <button type="submit" className="primary small">Přidat</button>}
           {hint && <span className="hint">{hint}</span>}
         </div>
@@ -263,7 +269,7 @@ function QuickAdd({ db, listId, defaultToday, autoFocus, startVoice, onDone }: {
   )
 }
 
-function Composer(props: { db: DB; listId: string; defaultToday: boolean; voice: boolean; onClose: () => void }) {
+function Composer(props: { db: DB; mode: Mode; listId: string; defaultToday: boolean; voice: boolean; onClose: () => void }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') props.onClose() }
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
@@ -272,7 +278,7 @@ function Composer(props: { db: DB; listId: string; defaultToday: boolean; voice:
     <div className="sheet-wrap" onClick={e => { if (e.target === e.currentTarget) props.onClose() }}>
       <div className="sheet" role="dialog" aria-label="Vytvořit úkol">
         <div className="sheethead"><h3>Vytvořit úkol</h3><button className="ghost small" onClick={props.onClose}>Zavřít</button></div>
-        <QuickAdd db={props.db} listId={props.listId} defaultToday={props.defaultToday} autoFocus startVoice={props.voice} onDone={props.onClose} />
+        <QuickAdd db={props.db} mode={props.mode} listId={props.listId} defaultToday={props.defaultToday} autoFocus startVoice={props.voice} onDone={props.onClose} />
         <p className="muted small-text">Datum a čas se poznají z textu: „zítra v 9“, „ve středu“, „do 5. 12.“, priorita „!3“, štítek „#stavba“.</p>
       </div>
     </div>
@@ -362,6 +368,13 @@ function TaskDetail({ task, db, onClose }: { task: Task; db: DB; onClose: () => 
               {PRIORITY_LABELS.map((l, i) => <option key={i} value={i}>{l}</option>)}
             </select>
           </label>
+          {(db.lists.find(l => l.id === task.listId)?.mode ?? 'both') === 'both' && (
+            <label className="field"><span>Režim</span>
+              <select value={task.mode ?? 'both'} onChange={e => actions.updateTask(task.id, { mode: e.target.value as Mode })}>
+                <option value="personal">Osobní</option><option value="work">Pracovní</option><option value="both">Oba režimy</option>
+              </select>
+            </label>
+          )}
           <label className="field"><span>Seznam</span>
             <select value={task.listId} onChange={e => actions.updateTask(task.id, { listId: e.target.value })}>
               {[...db.lists].sort((a, b) => a.order - b.order).map(l => <option key={l.id} value={l.id}>{l.name} ({MODE_LABEL[l.mode]})</option>)}

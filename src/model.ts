@@ -40,6 +40,8 @@ export interface Task {
   assignee?: string
   repeat?: string
   deleted?: boolean
+  /** režim úkolu v seznamu pro oba režimy (Inbox); jinak platí režim seznamu */
+  mode?: Mode
   /** updatedAt v okamžiku poslední shody se vzdálenou službou (Google Tasks, To Do) */
   syncedAt?: string
 }
@@ -64,6 +66,12 @@ export function emptyDB(): DB {
     lists: [{ id: INBOX_ID, name: 'Inbox', color: '#5F6670', mode: 'both', source: 'local', order: -1, isInbox: true, updatedAt: now() }],
     tasks: [],
   }
+}
+
+/** Skutečný režim úkolu: podle seznamu, u společného seznamu podle úkolu. */
+export function taskMode(t: Task, listMode: Mode | undefined): Mode {
+  const lm = listMode ?? 'both'
+  return lm === 'both' ? (t.mode ?? 'both') : lm
 }
 
 export function inMode(mode: Mode, current: Mode) {
