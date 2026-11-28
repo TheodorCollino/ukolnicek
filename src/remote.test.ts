@@ -56,3 +56,10 @@ describe('synchronizace se službou', () => {
     expect(db.tasks[0].deleted).toBe(true)
   })
 })
+
+import { cleanSubject } from './gmail'
+it('čistí předmět přeposlaného e-mailu', () => {
+  expect(cleanSubject('FW: Re: Kontrolní den Bytový dům')).toBe('Kontrolní den Bytový dům')
+  expect(cleanSubject('PŘ: Faktura')).toBe('Faktura')
+  expect(cleanSubject('')).toBe('(bez předmětu)')
+})

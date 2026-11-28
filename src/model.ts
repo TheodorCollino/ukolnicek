@@ -1,5 +1,5 @@
 export type Mode = 'personal' | 'work' | 'both'
-export type Source = 'local' | 'ticktick' | 'feed' | 'gtasks' | 'mstodo'
+export type Source = 'local' | 'ticktick' | 'feed' | 'gtasks' | 'mstodo' | 'gmail'
 
 export interface List {
   id: string

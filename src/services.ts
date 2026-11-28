@@ -3,6 +3,7 @@ import { Provider, RemoteTask, dateOnlyToIso, isoToDateOnly, syncProvider } from
 import { getDB, getPref, replaceDB, syncWrite } from './store'
 import { googleFetch } from './drive'
 import { msFetch, msConnected } from './microsoft'
+import { syncMail } from './gmail'
 
 /* ---------- Google Tasks (sem zapisuje i Gemini) ---------- */
 
@@ -103,10 +104,17 @@ export const microsoftTodo: Provider = {
 /* ---------- spuštění ---------- */
 
 export function servicesConnected() {
-  return getPref('gtasks-connected', false) || msConnected()
+  return getPref('gtasks-connected', false) || getPref('gmail-connected', false) || msConnected()
 }
 
 export async function syncServices(notes: string[]) {
+  if (getPref('gmail-connected', false)) {
+    try {
+      const work: DB = structuredClone(getDB())
+      const n = await syncMail(work)
+      if (n) { syncWrite(() => replaceDB(applySynced(getDB(), work))); notes.push(`E-mail: ${n} nových úkolů`) }
+    } catch (e) { notes.push((e as Error).message) }
+  }
   const run: [Provider, boolean][] = [[googleTasks, getPref('gtasks-connected', false)], [microsoftTodo, msConnected()]]
   for (const [p, on] of run) {
     if (!on) continue

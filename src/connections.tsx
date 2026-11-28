@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { GOOGLE_CLIENT_ID, MS_CLIENT_ID } from './config'
-import { TASKS_SCOPE, getToken, startAutoSync, syncNow } from './drive'
+import { GMAIL_SCOPE, TASKS_SCOPE, getToken, startAutoSync, syncNow } from './drive'
 import { msAccountName, msConnect, msConnected, msDisconnect } from './microsoft'
 import { getPref, setPref } from './store'
 
@@ -26,6 +26,14 @@ export function Connections({ onMessage }: { onMessage: (s: string) => void }) {
       await after()
     } catch (e) { setStatus('Chyba: ' + (e as Error).message) }
   }
+  const mailOn = getPref('gmail-connected', false)
+  const connectMail = async () => {
+    try {
+      await getToken(true, GMAIL_SCOPE)
+      setPref('gmail-connected', true)
+      await after()
+    } catch (e) { setStatus('Chyba: ' + (e as Error).message) }
+  }
   const connectMs = async () => {
     try { await msConnect(); await after() } catch (e) { setStatus('Chyba: ' + (e as Error).message) }
   }
@@ -45,9 +53,21 @@ export function Connections({ onMessage }: { onMessage: (s: string) => void }) {
       </section>
 
       <section className="card pad">
+        <h3>Úkoly z e-mailu (i z Outlooku)</h3>
+        <p className="muted">E-mail přepošli na svou adresu Gmailu s <code>+ukol</code> před zavináčem. Filtr v Gmailu mu dá štítek <b>Ukolnicek</b> a Úkolníček z něj udělá úkol v seznamu „Z e-mailu“. Pošta se nijak nemění.</p>
+        {GOOGLE_CLIENT_ID && (
+          <div className="chips">
+            {mailOn
+              ? <><span className="muted">Připojeno</span><button className="small" onClick={() => { setPref('gmail-connected', false); force(x => x + 1) }}>Odpojit</button></>
+              : <button className="primary small" onClick={connectMail}>Připojit Gmail</button>}
+          </div>
+        )}
+      </section>
+
+      <section className="card pad">
         <h3>Outlook.com (Microsoft To Do)</h3>
         <p className="muted">Úkoly z Outlooku a aplikace To Do. Změny se přenáší oběma směry.</p>
-        {!MS_CLIENT_ID ? <p className="muted">Čeká na registraci aplikace u Microsoftu.</p> : (
+        {!MS_CLIENT_ID ? <p className="muted">Přímé napojení zatím není. Úkoly z Outlooku posílej přeposláním e-mailu (viz výše).</p> : (
           <div className="chips">
             {mOn
               ? <><span className="muted">Připojeno{msUser ? ' jako ' + msUser : ''}</span>
