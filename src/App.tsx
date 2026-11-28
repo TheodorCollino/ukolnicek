@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { DB, List, Mode, Task, INBOX_ID, MODE_ACCENT, MODE_LABEL, PRIORITY_COLORS, PRIORITY_LABELS, inMode } from './model'
+import { DB, List, Mode, Task, INBOX_ID, MODE_ACCENT, MODE_DOT, MODE_LABEL, PRIORITY_COLORS, PRIORITY_LABELS, inMode } from './model'
 import { actions, getPref, setPref, useDB, mutate } from './store'
 import { parseQuickAdd } from './parser'
-import { Section, dueLabel, listSections, todaySections, visibleTasks, weekSections } from './views'
+import { Section, dayTitle, dueLabel, listSections, sortTasks, todaySections, visibleTasks, weekSections } from './views'
 import { buildDoneFile, feedApps, importFeed, importTickTick } from './importers'
 import { DriveSync, connectDrive, startAutoSync } from './drive'
 import { GOOGLE_CLIENT_ID } from './config'
+import { CALENDAR_SCOPE, CalData, cachedCalendar, calModes, eventsOnDay, fetchCalendar, setCalMode } from './calendar'
+import { getToken } from './drive'
 import { Connections } from './connections'
 
-type View = { kind: 'today' } | { kind: 'week' } | { kind: 'lists' } | { kind: 'list'; id: string } | { kind: 'settings' }
+type View = { kind: 'today' } | { kind: 'week' } | { kind: 'lists' } | { kind: 'list'; id: string } | { kind: 'settings' } | { kind: 'calendar' }
 
 export default function App() {
   const db = useDB()
@@ -34,6 +36,7 @@ export default function App() {
   if (view.kind === 'today') sections = todaySections(tasks)
   if (view.kind === 'week') { title = 'Příštích 7 dní'; sub = 'Všechno naplánované, nejdřív nejbližší'; sections = weekSections(tasks) }
   if (view.kind === 'lists') { title = 'Seznamy'; sub = MODE_LABEL[mode] === 'Oba režimy' ? 'Všechny seznamy' : MODE_LABEL[mode] }
+  if (view.kind === 'calendar') { title = 'Kalendář'; sub = 'Události a úkoly na další dva týdny' }
   if (view.kind === 'settings') { title = 'Nastavení'; sub = 'Import, záloha a synchronizace' }
   if (currentList) { title = currentList.name; sub = `${MODE_LABEL[currentList.mode]} · ${openCount(db, currentList.id)} nedokončených`; sections = listSections(db, currentList.id, mode) }
 
@@ -53,6 +56,7 @@ export default function App() {
         <nav className="nav">
           <NavItem active={view.kind === 'today'} onClick={() => setView({ kind: 'today' })} icon="sun" label="Dnes" count={todayCount(tasks)} />
           <NavItem active={view.kind === 'week'} onClick={() => setView({ kind: 'week' })} icon="week" label="Příštích 7 dní" />
+          <NavItem active={view.kind === 'calendar'} onClick={() => setView({ kind: 'calendar' })} icon="cal" label="Kalendář" />
         </nav>
         <ListGroups db={db} lists={listsInMode} activeId={currentList?.id} onOpen={id => setView({ kind: 'list', id })} />
         <button className="ghost small" onClick={() => { const l = actions.addList({ mode: mode === 'both' ? 'personal' : mode }); setView({ kind: 'list', id: l.id }) }}>+ Nový seznam</button>
@@ -75,6 +79,7 @@ export default function App() {
           {view.kind !== 'settings' && <ConnectBanner />}
           {view.kind === 'lists' && <ListsScreen db={db} lists={listsInMode} mode={mode} onOpen={id => setView({ kind: 'list', id })} />}
           {view.kind === 'settings' && <Settings db={db} />}
+          {view.kind === 'calendar' && <CalendarView db={db} tasks={tasks} mode={mode} onOpen={setOpenId} openId={openId} />}
           {sections.map(s => (
             <TaskSectionView key={s.id} s={s} db={db} showList={view.kind !== 'list'} showMode={mode === 'both'} onOpen={setOpenId} openId={openId} />
           ))}
@@ -93,6 +98,7 @@ export default function App() {
       <nav className="tabbar">
         <Tab active={view.kind === 'today'} onClick={() => setView({ kind: 'today' })} icon="sun" label="Dnes" />
         <Tab active={view.kind === 'week'} onClick={() => setView({ kind: 'week' })} icon="week" label="7 dní" />
+        <Tab active={view.kind === 'calendar'} onClick={() => setView({ kind: 'calendar' })} icon="cal" label="Kalendář" />
         <Tab active={view.kind === 'lists' || view.kind === 'list'} onClick={() => setView({ kind: 'lists' })} icon="list" label="Seznamy" />
         <Tab active={view.kind === 'settings'} onClick={() => setView({ kind: 'settings' })} icon="gear" label="Nastavení" />
       </nav>
@@ -148,7 +154,7 @@ function ListGroups({ db, lists, activeId, onOpen }: { db: DB; lists: List[]; ac
           <div className="grouptitle">{g.title}</div>
           {g.lists.map(l => (
             <button key={l.id} className={'navitem' + (activeId === l.id ? ' active' : '')} onClick={() => onOpen(l.id)}>
-              <span className="dot" style={{ background: l.color }} /><span className="grow ellipsis">{l.name}</span>
+              <span className="dot" style={{ background: MODE_DOT[l.mode] }} /><span className="grow ellipsis">{l.name}</span>
               <span className="count">{openCount(db, l.id) || ''}</span>
             </button>
           ))}
@@ -167,7 +173,7 @@ function ListsScreen({ db, lists, mode, onOpen }: { db: DB; lists: List[]; mode:
           <div className="card">
             {g.lists.map(l => (
               <button key={l.id} className="listrow" onClick={() => onOpen(l.id)}>
-                <span className="dot" style={{ background: l.color }} /><span className="grow ellipsis">{l.name}</span>
+                <span className="dot" style={{ background: MODE_DOT[l.mode] }} /><span className="grow ellipsis">{l.name}</span>
                 <span className="count">{openCount(db, l.id) || ''}</span><span className="chev">›</span>
               </button>
             ))}
@@ -192,7 +198,6 @@ function ListMenu({ list }: { list: List }) {
               <option value="personal">Osobní</option><option value="work">Pracovní</option><option value="both">Oba režimy</option>
             </select>
           </label>
-          <label>Barva<input type="color" value={list.color} onChange={e => actions.updateList(list.id, { color: e.target.value })} /></label>
           {!list.isInbox && <DeleteList list={list} />}
           <button className="small" onClick={() => setOpen(false)}>Hotovo</button>
         </div>
@@ -309,7 +314,7 @@ function TaskRow({ t, db, showList, showMode, onOpen, active }: { t: Task; db: D
         <span className="rowtitle">{t.title}</span>
         <span className="meta">
           {due && <span className={'due ' + due.tone}>{due.text}</span>}
-          {showList && list && <span className="ellipsis">{showMode && <span className="dot sm" style={{ background: MODE_ACCENT[list.mode] }} title={MODE_LABEL[list.mode]} />}{list.name}</span>}
+          {showList && list && <span className="ellipsis">{showMode && <span className="dot sm" style={{ background: MODE_DOT[list.mode] }} title={MODE_LABEL[list.mode]} />}{list.name}</span>}
           {subs.length > 0 && <span>{subs.filter(s => s.done).length}/{subs.length}</span>}
           {t.notes && <span aria-label="má poznámku">✎</span>}
           {t.origin && t.source !== 'local' && t.source !== 'ticktick' && <span className="badge">{t.origin}</span>}
@@ -462,6 +467,76 @@ function Settings({ db }: { db: DB }) {
   )
 }
 
+function CalendarView({ db, tasks, mode, onOpen, openId }: { db: DB; tasks: Task[]; mode: Mode; onOpen: (id: string) => void; openId: string | null }) {
+  const [data, setData] = useState<CalData | null>(() => cachedCalendar())
+  const [state, setState] = useState('')
+  const [, force] = useState(0)
+  const on = getPref('cal-connected', false)
+  const load = () => fetchCalendar().then(d => { setData(d); setState('') }).catch(e => setState('Chyba: ' + e.message))
+  useEffect(() => { if (on) load() }, [on])
+  const connect = async () => {
+    try { await getToken(true, CALENDAR_SCOPE); setPref('cal-connected', true); force(x => x + 1); setState('Načítám…'); await load() }
+    catch (e) { setState('Chyba: ' + (e as Error).message) }
+  }
+  const modes = calModes()
+  const evs = (data?.events ?? []).filter(e => inMode(modes[e.calId] ?? 'both', mode))
+  const start = new Date(); start.setHours(0, 0, 0, 0)
+  const days = Array.from({ length: 14 }, (_, i) => { const d = new Date(start); d.setDate(d.getDate() + i); return d })
+  const open = tasks.filter(t => !t.done && t.due)
+  const overdue = open.filter(t => new Date(t.due!) < start)
+  const time = (iso: string) => new Date(iso).toLocaleTimeString('cs-CZ', { hour: 'numeric', minute: '2-digit' })
+
+  return (
+    <>
+      {!on && (
+        <section className="card pad">
+          <h3>Připojit Google Kalendář</h3>
+          <p className="muted">Kalendář se jen zobrazuje, Úkolníček v něm nic nemění. Ukáže i kalendáře, které v Google Kalendáři odebíráš, třeba ten z Outlooku.</p>
+          <div className="chips"><button className="primary small" onClick={connect}>Připojit kalendář</button></div>
+        </section>
+      )}
+      {state && <p className="muted" role="status">{state}</p>}
+      {overdue.length > 0 && <TaskSectionView s={{ id: 'overdue', title: 'Zpožděné úkoly', tone: 'red', tasks: sortTasks(overdue) }} db={db} showList showMode={mode === 'both'} onOpen={onOpen} openId={openId} />}
+      {days.map((d, i) => {
+        const de = eventsOnDay(evs, d)
+        const dt = sortTasks(open.filter(t => toDateInput(new Date(t.due!)) === toDateInput(d)))
+        return (
+          <section className="section" key={i}>
+            <div className="sectitle"><span>{dayTitle(d, i)}</span><span className="muted">{de.length + dt.length || ''}</span></div>
+            {de.length + dt.length === 0 ? <div className="card empty">Volno</div> : (
+              <div className="card">
+                {de.map(e => (
+                  <a key={e.id} className="row event" href={e.link} target="_blank" rel="noreferrer">
+                    <span className="evbar" style={{ background: MODE_DOT[modes[e.calId] ?? 'both'] }} />
+                    <span className="evtime">{e.allDay ? 'celý den' : time(e.start)}</span>
+                    <span className="rowmain"><span className="rowtitle">{e.title}</span>{e.location && <span className="meta">{e.location}</span>}</span>
+                  </a>
+                ))}
+                {dt.map(t => <TaskRow key={t.id} t={t} db={db} showList showMode={mode === 'both'} onOpen={onOpen} active={openId === t.id} />)}
+              </div>
+            )}
+          </section>
+        )
+      })}
+      {on && data && (
+        <section className="card pad">
+          <h3>Kalendáře a režimy</h3>
+          <p className="muted">U každého kalendáře nastav, ve kterém režimu se má ukazovat.</p>
+          {data.calendars.map(c => (
+            <label className="field" key={c.id}><span><span className="dot" style={{ background: MODE_DOT[modes[c.id] ?? 'both'] }} /> {c.name}</span>
+              <select value={modes[c.id] ?? 'both'} onChange={e => { setCalMode(c.id, e.target.value as Mode); force(x => x + 1) }}>
+                <option value="both">Oba režimy</option><option value="personal">Osobní</option><option value="work">Pracovní</option>
+              </select>
+            </label>
+          ))}
+          <p className="muted">Kalendář z Outlook.com: v Outlooku na webu otevři Nastavení → Kalendář → Sdílené kalendáře → Publikovat kalendář a zkopíruj odkaz ICS. V Google Kalendáři na počítači pak zvol Další kalendáře → + → Z adresy URL. Do Úkolníčku se dostane sám.</p>
+          <div className="chips"><button className="small" onClick={() => { setState('Načítám…'); load() }}>Načíst znovu</button></div>
+        </section>
+      )}
+    </>
+  )
+}
+
 /** Ikona na ploše iPhonu má vlastní úložiště oddělené od Safari, proto je potřeba Google Drive připojit i tady. */
 function ConnectBanner() {
   const [state, setState] = useState('')
@@ -495,7 +570,7 @@ function download(name: string, text: string) {
   a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 
-type IconName = 'sun' | 'week' | 'list' | 'gear' | 'tick' | 'mic'
+type IconName = 'sun' | 'week' | 'list' | 'gear' | 'tick' | 'mic' | 'cal'
 function Icon({ name }: { name: IconName }) {
   const p = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true }
   switch (name) {
@@ -503,6 +578,7 @@ function Icon({ name }: { name: IconName }) {
     case 'week': return <svg {...p}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4M10 14h4l-2 4" /></svg>
     case 'list': return <svg {...p}><path d="M8 6h13M8 12h13M8 18h13" /><circle cx="3.5" cy="6" r="1" /><circle cx="3.5" cy="12" r="1" /><circle cx="3.5" cy="18" r="1" /></svg>
     case 'gear': return <svg {...p}><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
+    case 'cal': return <svg {...p}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /><circle cx="8" cy="15" r="1" /><circle cx="12" cy="15" r="1" /><circle cx="16" cy="15" r="1" /></svg>
     case 'mic': return <svg {...p}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6" /></svg>
     case 'tick': return <svg {...p} width={14} height={14} strokeWidth={3}><path d="M5 12l5 5 9-10" /></svg>
   }
