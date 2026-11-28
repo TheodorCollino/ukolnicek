@@ -334,6 +334,22 @@ function Composer(props: { db: DB; mode: Mode; listId: string; defaultToday: boo
 }
 
 function TaskSectionView({ s, db, showList, showMode, onOpen, openId }: { s: Section; db: DB; showList: boolean; showMode: boolean; onOpen: (id: string) => void; openId: string | null }) {
+  // dokončené jsou ve výchozím stavu sbalené, rozbalení si zařízení pamatuje
+  const foldable = s.id === 'done'
+  const [open, setOpen] = useState(() => !foldable || getPref<boolean>('done-open', false))
+  const toggle = () => { setOpen(!open); setPref('done-open', !open) }
+  if (foldable) return (
+    <section className="section">
+      <button className={'sectitle grouptoggle ' + (s.tone ?? '')} onClick={toggle} aria-expanded={open}>
+        <span className={'caret' + (open ? ' open' : '')} aria-hidden="true">›</span><span className="grow">{s.title}</span><span className="muted">{s.tasks.length}</span>
+      </button>
+      {open && (
+        <div className="card">
+          {s.tasks.map(t => <TaskRow key={t.id} t={t} db={db} showList={showList} showMode={showMode} onOpen={onOpen} active={openId === t.id} />)}
+        </div>
+      )}
+    </section>
+  )
   return (
     <section className="section">
       {s.title && <div className={'sectitle ' + (s.tone ?? '')}><span>{s.title}</span><span className="muted">{s.tasks.length || ''}</span></div>}
