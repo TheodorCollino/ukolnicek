@@ -173,6 +173,14 @@ async function doSync(): Promise<string> {
   return notes.length ? notes.join('\n') : 'Synchronizováno.'
 }
 
+/** Připojení z tlačítka: přihlášení, první synchronizace a zapnutí automatiky. */
+export async function connectDrive(): Promise<string> {
+  await getToken(true)
+  const r = await syncNow()
+  startAutoSync(() => {})
+  return r
+}
+
 /* ---------- automatika a karta v Nastavení ---------- */
 
 let started = false

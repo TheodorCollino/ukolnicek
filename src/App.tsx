@@ -4,7 +4,8 @@ import { actions, getPref, setPref, useDB, mutate } from './store'
 import { parseQuickAdd } from './parser'
 import { Section, dueLabel, listSections, todaySections, visibleTasks, weekSections } from './views'
 import { buildDoneFile, feedApps, importFeed, importTickTick } from './importers'
-import { DriveSync, startAutoSync } from './drive'
+import { DriveSync, connectDrive, startAutoSync } from './drive'
+import { GOOGLE_CLIENT_ID } from './config'
 import { Connections } from './connections'
 
 type View = { kind: 'today' } | { kind: 'week' } | { kind: 'lists' } | { kind: 'list'; id: string } | { kind: 'settings' }
@@ -71,6 +72,7 @@ export default function App() {
         </header>
 
         <div className="content">
+          {view.kind !== 'settings' && <ConnectBanner />}
           {view.kind === 'lists' && <ListsScreen db={db} lists={listsInMode} mode={mode} onOpen={id => setView({ kind: 'list', id })} />}
           {view.kind === 'settings' && <Settings db={db} />}
           {sections.map(s => (
@@ -444,6 +446,24 @@ function Settings({ db }: { db: DB }) {
 
       {msg && <pre className="card pad msg" role="status">{msg}</pre>}
     </div>
+  )
+}
+
+/** Ikona na ploše iPhonu má vlastní úložiště oddělené od Safari, proto je potřeba Google Drive připojit i tady. */
+function ConnectBanner() {
+  const [state, setState] = useState('')
+  if (!GOOGLE_CLIENT_ID || getPref('drive-connected', false)) return null
+  const go = async () => {
+    setState('Připojuji…')
+    try { await connectDrive(); setState('') } catch (e) { setState('Nepovedlo se: ' + (e as Error).message) }
+  }
+  return (
+    <section className="card pad">
+      <h3>Načti své úkoly</h3>
+      <p className="muted">Tohle zařízení (nebo ikona na ploše) ještě není připojené ke Google Drive, proto tu nic není. Po připojení se úkoly stáhnou.</p>
+      <div className="chips"><button className="primary small" onClick={go}>Připojit Google Drive</button></div>
+      {state && <p className="muted" role="status">{state}</p>}
+    </section>
   )
 }
 
