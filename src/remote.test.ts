@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest'
+import { emptyDB, Task } from './model'
+import { newTask } from './importers'
+import { Provider, RemoteTask, syncProvider } from './remote'
+
+function fake() {
+  const store: Record<string, RemoteTask[]> = { L1: [{ id: 'a', title: 'Od Gemini', notes: '', done: false, updated: '2026-11-28T08:00:00.000Z', due: new Date(2026, 10, 30).toISOString() }] }
+  let n = 0
+  const calls: string[] = []
+  const p: Provider = {
+    key: 'gtasks', label: 'Google Tasks',
+    lists: async () => [{ id: 'L1', name: 'Moje úkoly' }],
+    tasks: async id => store[id].map(x => ({ ...x })),
+    create: async (id, t: Task) => { const r = { id: 'n' + ++n, title: t.title, notes: t.notes, done: t.done, updated: new Date().toISOString(), due: t.due }; store[id].push(r); calls.push('create'); return r },
+    update: async (id, rid, t) => { const r = store[id].find(x => x.id === rid)!; Object.assign(r, { title: t.title, done: t.done, updated: new Date().toISOString() }); calls.push('update') },
+    remove: async (id, rid) => { store[id] = store[id].filter(x => x.id !== rid); calls.push('remove') },
+  }
+  return { p, store, calls }
+}
+
+describe('synchronizace se službou', () => {
+  it('načte úkoly, pošle odškrtnutí a nový úkol, nic nezdvojí', async () => {
+    const { p, store, calls } = fake()
+    const db = emptyDB()
+    const r1 = await syncProvider(db, p, 'personal')
+    expect(r1).toMatchObject({ added: 1, lists: 1 })
+    const t = db.tasks[0]
+    expect(t.title).toBe('Od Gemini')
+    expect(db.lists.find(l => l.id === t.listId)!.mode).toBe('personal')
+
+    // odškrtnutí v Úkolníčku + nový úkol v tomto seznamu
+    await new Promise(r => setTimeout(r, 5))
+    Object.assign(t, { done: true, doneAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
+    db.tasks.push(newTask({ title: 'Nový z Úkolníčku', listId: t.listId }))
+    await syncProvider(db, p, 'personal')
+    expect(calls).toEqual(['update', 'create'])
+    expect(store.L1.find(x => x.id === 'a')!.done).toBe(true)
+
+    // třetí běh: beze změn
+    calls.length = 0
+    const r3 = await syncProvider(db, p, 'personal')
+    expect(calls).toEqual([])
+    expect(r3.added).toBe(0)
+    expect(db.tasks.filter(x => !x.deleted)).toHaveLength(2)
+  })
+
+  it('převezme změnu ze služby a smazání', async () => {
+    const { p, store } = fake()
+    const db = emptyDB()
+    await syncProvider(db, p, 'personal')
+    store.L1[0] = { ...store.L1[0], title: 'Přejmenováno', updated: new Date(Date.now() + 1000).toISOString() }
+    await syncProvider(db, p, 'personal')
+    expect(db.tasks[0].title).toBe('Přejmenováno')
+    store.L1 = []
+    await syncProvider(db, p, 'personal')
+    expect(db.tasks[0].deleted).toBe(true)
+  })
+})

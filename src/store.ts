@@ -21,13 +21,15 @@ let db: DB = load()
 const listeners = new Set<Listener>()
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 
+let quiet = 0
 function commit() {
   db = { ...db, lists: [...db.lists], tasks: [...db.tasks] }
+  const notify = quiet === 0
   listeners.forEach(l => l())
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => {
     try { localStorage.setItem(KEY, JSON.stringify(db)) } catch { /* plné úložiště */ }
-    onChange?.()
+    if (notify) onChange?.()
   }, 150)
 }
 
@@ -37,6 +39,9 @@ export function setOnChange(fn: () => void) { onChange = fn }
 
 export function getDB() { return db }
 export function replaceDB(next: DB) { db = next; commit() }
+
+/** Změny ze synchronizace: uloží se, ale nespustí další synchronizaci. */
+export function syncWrite(fn: () => void) { quiet++; try { fn() } finally { quiet-- } }
 
 export function useDB(): DB {
   return useSyncExternalStore(l => { listeners.add(l); return () => listeners.delete(l) }, () => db)

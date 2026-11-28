@@ -1,5 +1,5 @@
 export type Mode = 'personal' | 'work' | 'both'
-export type Source = 'local' | 'ticktick' | 'feed'
+export type Source = 'local' | 'ticktick' | 'feed' | 'gtasks' | 'mstodo'
 
 export interface List {
   id: string
@@ -40,6 +40,8 @@ export interface Task {
   assignee?: string
   repeat?: string
   deleted?: boolean
+  /** updatedAt v okamžiku poslední shody se vzdálenou službou (Google Tasks, To Do) */
+  syncedAt?: string
 }
 
 export interface DB {

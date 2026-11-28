@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { DB, List, Task } from './model'
-import { getDB, getPref, mutate, replaceDB, setOnChange, setPref } from './store'
+import { getDB, getPref, mutate, replaceDB, setOnChange, setPref, syncWrite } from './store'
 import { buildDoneFile, feedApps, importFeed } from './importers'
 import { GOOGLE_CLIENT_ID } from './config'
+import { servicesConnected, syncServices } from './services'
 
 /*
  * Synchronizace přes Google Drive, bez vlastního serveru.
@@ -14,7 +15,9 @@ import { GOOGLE_CLIENT_ID } from './config'
 
 const FOLDER = 'Ukolnicek'
 const DATA_FILE = 'ukolnicek-data.json'
-const SCOPE = 'https://www.googleapis.com/auth/drive'
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive'
+export const TASKS_SCOPE = 'https://www.googleapis.com/auth/tasks'
+const scopes = () => DRIVE_SCOPE + (getPref('gtasks-connected', false) ? ' ' + TASKS_SCOPE : '')
 const API = 'https://www.googleapis.com/drive/v3'
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3'
 
@@ -37,7 +40,7 @@ declare global {
   interface Window { google?: any }
 }
 
-let token: { value: string; exp: number } | null = null
+let token: { value: string; exp: number; scope: string } | null = null
 let tokenClient: any = null
 
 function loadGis(): Promise<void> {
@@ -50,16 +53,18 @@ function loadGis(): Promise<void> {
   })
 }
 
-async function getToken(interactive: boolean): Promise<string> {
-  if (token && token.exp > Date.now() + 60_000) return token.value
+export async function getToken(interactive: boolean, extraScope = ''): Promise<string> {
+  const want = (scopes() + ' ' + extraScope).trim()
+  if (!interactive && token && token.exp > Date.now() + 60_000 && want.split(' ').every(s => token!.scope.includes(s))) return token.value
   await loadGis()
   return new Promise((resolve, reject) => {
     tokenClient = window.google.accounts.oauth2.initTokenClient({
       client_id: GOOGLE_CLIENT_ID,
-      scope: SCOPE,
+      scope: want,
+      include_granted_scopes: true,
       callback: (r: any) => {
         if (r.error) return reject(new Error(r.error_description || r.error))
-        token = { value: r.access_token, exp: Date.now() + (Number(r.expires_in) || 3600) * 1000 }
+        token = { value: r.access_token, exp: Date.now() + (Number(r.expires_in) || 3600) * 1000, scope: String(r.scope || want) }
         setPref('drive-connected', true)
         resolve(token.value)
       },
@@ -69,12 +74,13 @@ async function getToken(interactive: boolean): Promise<string> {
   })
 }
 
-async function api(path: string, init: RequestInit = {}, base = API) {
+export async function googleFetch(url: string, init: RequestInit = {}, what = 'Google Drive') {
   const t = await getToken(false)
-  const r = await fetch(base + path, { ...init, headers: { Authorization: `Bearer ${t}`, ...(init.headers || {}) } })
-  if (!r.ok) throw new Error(`Google Drive: ${r.status} ${await r.text()}`)
+  const r = await fetch(url, { ...init, headers: { Authorization: `Bearer ${t}`, ...(init.headers || {}) } })
+  if (!r.ok) throw new Error(`${what}: ${r.status} ${(await r.text()).slice(0, 300)}`)
   return r
 }
+const api = (path: string, init: RequestInit = {}, base = API) => googleFetch(base + path, init)
 
 async function findFolder(): Promise<string> {
   const q = encodeURIComponent(`name='${FOLDER}' and mimeType='application/vnd.google-apps.folder' and 'root' in parents and trashed=false`)
@@ -87,7 +93,8 @@ async function findFolder(): Promise<string> {
   return created.id
 }
 
-async function listFolder(folderId: string): Promise<{ id: string; name: string; modifiedTime: string }[]> {
+type DriveFile = { id: string; name: string; modifiedTime: string }
+async function listFolder(folderId: string): Promise<DriveFile[]> {
   const q = encodeURIComponent(`'${folderId}' in parents and trashed=false`)
   const j = await (await api(`/files?q=${q}&fields=files(id,name,modifiedTime)&pageSize=200`)).json()
   return j.files ?? []
@@ -118,38 +125,48 @@ export function syncNow(): Promise<string> {
 }
 
 async function doSync(): Promise<string> {
-  const folderId = await findFolder()
-  const files = await listFolder(folderId)
-  const byName = new Map(files.map(f => [f.name, f]))
-
-  // 1) data aplikace: sloučit s Google Drive
-  const remote = byName.get(DATA_FILE)
-  if (remote) {
-    const remoteDB = JSON.parse(await download(remote.id)) as DB
-    replaceDB(mergeDB(getDB(), remoteDB))
-  }
-
-  // 2) úkoly od ostatních zdrojů
   const notes: string[] = []
-  const seen = getPref<Record<string, string>>('feed-seen', {})
-  for (const f of files.filter(f => /^ukoly-.*\.json$/.test(f.name))) {
-    if (seen[f.name] === f.modifiedTime) continue
-    try {
-      const text = await download(f.id)
-      let r = { added: 0, updated: 0, app: '' } as { added: number; updated: number; app: string }
-      mutate(d => { r = importFeed(d, text, f.name) as typeof r })
-      seen[f.name] = f.modifiedTime
-      if (r.added) notes.push(`${r.app}: ${r.added} nových úkolů`)
-    } catch (e) { notes.push((e as Error).message) }
-  }
-  setPref('feed-seen', seen)
+  const drive = !!GOOGLE_CLIENT_ID && getPref('drive-connected', false)
+  let folderId = '', remote: DriveFile | undefined, byName = new Map<string, DriveFile>()
 
-  // 3) uložit data a soubory hotovo-*
-  const db = getDB()
-  await upload(folderId, DATA_FILE, remote?.id, JSON.stringify(db))
-  for (const app of feedApps(db)) {
-    const name = `hotovo-${app}.json`
-    await upload(folderId, name, byName.get(name)?.id, buildDoneFile(db, app))
+  if (drive) {
+    folderId = await findFolder()
+    const files = await listFolder(folderId)
+    byName = new Map(files.map(f => [f.name, f]))
+
+    // 1) data aplikace: sloučit s Google Drive
+    remote = byName.get(DATA_FILE)
+    if (remote) {
+      const remoteDB = JSON.parse(await download(remote.id)) as DB
+      syncWrite(() => replaceDB(mergeDB(getDB(), remoteDB)))
+    }
+
+    // 2) úkoly od ostatních zdrojů
+    const seen = getPref<Record<string, string>>('feed-seen', {})
+    for (const f of files.filter(f => /^ukoly-.*\.json$/.test(f.name))) {
+      if (seen[f.name] === f.modifiedTime) continue
+      try {
+        const text = await download(f.id)
+        let r = { added: 0, updated: 0, app: '' } as { added: number; updated: number; app: string }
+        syncWrite(() => mutate(d => { r = importFeed(d, text, f.name) as typeof r }))
+        seen[f.name] = f.modifiedTime
+        if (r.added) notes.push(`${r.app}: ${r.added} nových úkolů`)
+      } catch (e) { notes.push((e as Error).message) }
+    }
+    setPref('feed-seen', seen)
+  }
+
+  // 3) Google Tasks a Outlook (Microsoft To Do)
+  await syncServices(notes)
+
+  // 4) uložit data a soubory hotovo-*
+  if (drive) {
+    const db = getDB()
+    await upload(folderId, DATA_FILE, remote?.id, JSON.stringify(db))
+    for (const app of feedApps(db)) {
+      const name = `hotovo-${app}.json`
+      await upload(folderId, name, byName.get(name)?.id, buildDoneFile(db, app))
+    }
   }
   setPref('last-sync', new Date().toISOString())
   return notes.length ? notes.join('\n') : 'Synchronizováno.'
@@ -159,7 +176,7 @@ async function doSync(): Promise<string> {
 
 let started = false
 export function startAutoSync(onStatus: (s: string) => void) {
-  if (started || !GOOGLE_CLIENT_ID || !getPref('drive-connected', false)) return
+  if (started || !((GOOGLE_CLIENT_ID && getPref('drive-connected', false)) || servicesConnected())) return
   started = true
   const tick = () => { if (document.visibilityState === 'visible') syncNow().then(onStatus).catch(e => onStatus('Chyba: ' + e.message)) }
   let t: ReturnType<typeof setTimeout> | undefined

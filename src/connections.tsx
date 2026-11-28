@@ -1,0 +1,63 @@
+import { useEffect, useState } from 'react'
+import { GOOGLE_CLIENT_ID, MS_CLIENT_ID } from './config'
+import { TASKS_SCOPE, getToken, startAutoSync, syncNow } from './drive'
+import { msAccountName, msConnect, msConnected, msDisconnect } from './microsoft'
+import { getPref, setPref } from './store'
+
+/** Karty v Nastavení: Google Tasks (Gemini) a Outlook.com (Microsoft To Do). */
+export function Connections({ onMessage }: { onMessage: (s: string) => void }) {
+  const [, force] = useState(0)
+  const [status, setStatus] = useState('')
+  const [msUser, setMsUser] = useState('')
+  const gOn = getPref('gtasks-connected', false)
+  const mOn = msConnected()
+  useEffect(() => { if (mOn) msAccountName().then(setMsUser).catch(() => {}) }, [mOn])
+
+  const after = async () => {
+    force(x => x + 1)
+    setStatus('Synchronizuji…')
+    try { const r = await syncNow(); setStatus(r); onMessage(r) } catch (e) { setStatus('Chyba: ' + (e as Error).message) }
+    startAutoSync(() => {})
+  }
+  const connectGoogle = async () => {
+    try {
+      await getToken(true, TASKS_SCOPE)
+      setPref('gtasks-connected', true)
+      await after()
+    } catch (e) { setStatus('Chyba: ' + (e as Error).message) }
+  }
+  const connectMs = async () => {
+    try { await msConnect(); await after() } catch (e) { setStatus('Chyba: ' + (e as Error).message) }
+  }
+
+  return (
+    <>
+      <section className="card pad">
+        <h3>Google Tasks a Gemini</h3>
+        <p className="muted">Úkoly, které zadáš Gemini („přidej úkol…“) nebo v Gmailu, se ukládají do Google Tasks. Úkolníček je odtud načte a odškrtnutí pošle zpátky.</p>
+        {!GOOGLE_CLIENT_ID ? <p className="muted">Nejdřív je potřeba nastavit přihlášení Google.</p> : (
+          <div className="chips">
+            {gOn
+              ? <><span className="muted">Připojeno</span><button className="small" onClick={() => { setPref('gtasks-connected', false); force(x => x + 1) }}>Odpojit</button></>
+              : <button className="primary small" onClick={connectGoogle}>Připojit Google Tasks</button>}
+          </div>
+        )}
+      </section>
+
+      <section className="card pad">
+        <h3>Outlook.com (Microsoft To Do)</h3>
+        <p className="muted">Úkoly z Outlooku a aplikace To Do. Změny se přenáší oběma směry.</p>
+        {!MS_CLIENT_ID ? <p className="muted">Čeká na registraci aplikace u Microsoftu.</p> : (
+          <div className="chips">
+            {mOn
+              ? <><span className="muted">Připojeno{msUser ? ' jako ' + msUser : ''}</span>
+                  <button className="small" onClick={connectMs}>Přihlásit znovu</button>
+                  <button className="small" onClick={async () => { await msDisconnect(); force(x => x + 1) }}>Odpojit</button></>
+              : <button className="primary small" onClick={connectMs}>Připojit Outlook</button>}
+          </div>
+        )}
+      </section>
+      {status && <p className="muted" role="status">{status}</p>}
+    </>
+  )
+}

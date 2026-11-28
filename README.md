@@ -36,3 +36,11 @@ npm run build    # sestavení do dist/
 ```
 
 Google OAuth klient (typ Webová aplikace) se nastavuje v `src/config.ts`.
+
+## Google Tasks (Gemini) a Outlook.com
+
+V Nastavení jdou připojit Google Tasks (sem zapisuje i Gemini) a Microsoft To Do (Outlook.com).
+Seznamy ze služeb se objeví jako vlastní skupiny, výchozí režim Osobní (dá se změnit u seznamu).
+Synchronizace je obousměrná: název, poznámka, termín (jen datum), hotovo a u To Do důležitost.
+Outlook potřebuje registraci aplikace u Microsoftu (osobní účty, SPA redirect na adresu aplikace);
+ID klienta se vloží do `MS_CLIENT_ID` v `src/config.ts`.

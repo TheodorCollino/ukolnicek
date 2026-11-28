@@ -5,6 +5,7 @@ import { parseQuickAdd } from './parser'
 import { Section, dueLabel, listSections, todaySections, visibleTasks, weekSections } from './views'
 import { buildDoneFile, feedApps, importFeed, importTickTick } from './importers'
 import { DriveSync, startAutoSync } from './drive'
+import { Connections } from './connections'
 
 type View = { kind: 'today' } | { kind: 'week' } | { kind: 'lists' } | { kind: 'list'; id: string } | { kind: 'settings' }
 
@@ -123,12 +124,16 @@ function Tab({ active, onClick, icon, label }: { active: boolean; onClick: () =>
   return <button className={'tab' + (active ? ' active' : '')} onClick={onClick}><Icon name={icon} /><span>{label}</span></button>
 }
 
-function groupLists(lists: List[]) {
+function groupLists(all: List[]) {
+  const svc = (l: List) => l.source === 'gtasks' || l.source === 'mstodo'
+  const lists = all.filter(l => !svc(l))
   const groups: { title: string; lists: List[] }[] = [
     { title: 'Společné', lists: lists.filter(l => l.mode === 'both') },
     { title: 'Osobní', lists: lists.filter(l => l.mode === 'personal') },
     { title: 'Pracovní', lists: lists.filter(l => l.mode === 'work' && l.source !== 'feed') },
     { title: 'Zakázky a zdroje', lists: lists.filter(l => l.mode === 'work' && l.source === 'feed') },
+    { title: 'Google Tasks (Gemini)', lists: all.filter(l => l.source === 'gtasks') },
+    { title: 'Outlook', lists: all.filter(l => l.source === 'mstodo') },
   ]
   return groups.filter(g => g.lists.length)
 }
@@ -299,7 +304,7 @@ function TaskRow({ t, db, showList, showMode, onOpen, active }: { t: Task; db: D
           {showList && list && <span className="ellipsis">{showMode && <span className="dot sm" style={{ background: MODE_ACCENT[list.mode] }} title={MODE_LABEL[list.mode]} />}{list.name}</span>}
           {subs.length > 0 && <span>{subs.filter(s => s.done).length}/{subs.length}</span>}
           {t.notes && <span aria-label="má poznámku">✎</span>}
-          {t.origin && t.source === 'feed' && <span className="badge">{t.origin}</span>}
+          {t.origin && t.source !== 'local' && t.source !== 'ticktick' && <span className="badge">{t.origin}</span>}
         </span>
       </button>
     </div>
@@ -403,6 +408,7 @@ function Settings({ db }: { db: DB }) {
   return (
     <div className="stack settings">
       <DriveSync onMessage={setMsg} />
+      <Connections onMessage={setMsg} />
 
       <section className="card pad">
         <h3>Import zálohy z TickTicku</h3>
