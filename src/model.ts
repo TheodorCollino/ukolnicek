@@ -11,6 +11,8 @@ export interface List {
   externalId?: string
   order: number
   isInbox?: boolean
+  /** vlastní skupina (složka) v postranním panelu */
+  group?: string
   updatedAt: string
 }
 

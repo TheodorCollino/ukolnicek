@@ -71,7 +71,7 @@ export default function App() {
           {currentList && <button className="back mobile-only" onClick={() => setView({ kind: 'lists' })}>‹ Seznamy</button>}
           <div className="titlerow">
             <h1>{title}</h1>
-            {currentList && <ListMenu list={currentList} />}
+            {currentList && <ListMenu list={currentList} db={db} />}
           </div>
           <div className="sub">{sub}</div>
         </header>
@@ -135,59 +135,91 @@ function Tab({ active, onClick, icon, label }: { active: boolean; onClick: () =>
 
 function groupLists(all: List[]) {
   const svc = (l: List) => l.source === 'gtasks' || l.source === 'mstodo'
-  const lists = all.filter(l => !svc(l))
+  const custom = new Map<string, List[]>()
+  for (const l of all) if (l.group?.trim()) { const g = l.group.trim(); custom.set(g, [...(custom.get(g) ?? []), l]) }
+  const lists = all.filter(l => !svc(l) && !l.group?.trim())
   const groups: { title: string; lists: List[] }[] = [
     { title: 'Společné', lists: lists.filter(l => l.mode === 'both') },
+    ...[...custom.keys()].sort((a, b) => a.localeCompare(b, 'cs')).map(g => ({ title: g, lists: custom.get(g)! })),
     { title: 'Osobní', lists: lists.filter(l => l.mode === 'personal') },
     { title: 'Pracovní', lists: lists.filter(l => l.mode === 'work' && l.source !== 'feed') },
     { title: 'Zakázky a zdroje', lists: lists.filter(l => l.mode === 'work' && l.source === 'feed') },
-    { title: 'Google Tasks (Gemini)', lists: all.filter(l => l.source === 'gtasks') },
-    { title: 'Outlook', lists: all.filter(l => l.source === 'mstodo') },
+    { title: 'Google Tasks (Gemini)', lists: all.filter(l => l.source === 'gtasks' && !l.group?.trim()) },
+    { title: 'Outlook', lists: all.filter(l => l.source === 'mstodo' && !l.group?.trim()) },
   ]
   return groups.filter(g => g.lists.length)
 }
 
+/** Sbalené skupiny si pamatuje každé zařízení zvlášť. */
+function useCollapsed() {
+  const [c, setC] = useState<string[]>(() => getPref<string[]>('collapsed-groups', []))
+  const toggle = (g: string) => { const n = c.includes(g) ? c.filter(x => x !== g) : [...c, g]; setC(n); setPref('collapsed-groups', n) }
+  return [c, toggle] as const
+}
+
+function GroupTitle({ title, count, collapsed, onToggle, className }: { title: string; count: number; collapsed: boolean; onToggle: () => void; className: string }) {
+  return (
+    <button className={className + ' grouptoggle'} onClick={onToggle} aria-expanded={!collapsed}>
+      <span className={'caret' + (collapsed ? '' : ' open')} aria-hidden="true">›</span>
+      <span className="grow">{title}</span>
+      {collapsed && <span className="count">{count || ''}</span>}
+    </button>
+  )
+}
+
 function ListGroups({ db, lists, activeId, onOpen }: { db: DB; lists: List[]; activeId?: string; onOpen: (id: string) => void }) {
+  const [collapsed, toggle] = useCollapsed()
   return (
     <div className="listgroups">
-      {groupLists(lists).map(g => (
-        <div key={g.title}>
-          <div className="grouptitle">{g.title}</div>
-          {g.lists.map(l => (
-            <button key={l.id} className={'navitem' + (activeId === l.id ? ' active' : '')} onClick={() => onOpen(l.id)}>
-              <span className="dot" style={{ background: MODE_DOT[l.mode] }} /><span className="grow ellipsis">{l.name}</span>
-              <span className="count">{openCount(db, l.id) || ''}</span>
-            </button>
-          ))}
-        </div>
-      ))}
+      {groupLists(lists).map(g => {
+        const closed = collapsed.includes(g.title)
+        return (
+          <div key={g.title}>
+            <GroupTitle className="grouptitle" title={g.title} collapsed={closed} onToggle={() => toggle(g.title)} count={g.lists.reduce((n, l) => n + openCount(db, l.id), 0)} />
+            {!closed && g.lists.map(l => (
+              <button key={l.id} className={'navitem' + (activeId === l.id ? ' active' : '')} onClick={() => onOpen(l.id)}>
+                <span className="dot" style={{ background: MODE_DOT[l.mode] }} /><span className="grow ellipsis">{l.name}</span>
+                <span className="count">{openCount(db, l.id) || ''}</span>
+              </button>
+            ))}
+          </div>
+        )
+      })}
     </div>
   )
 }
 
 function ListsScreen({ db, lists, mode, onOpen }: { db: DB; lists: List[]; mode: Mode; onOpen: (id: string) => void }) {
+  const [collapsed, toggle] = useCollapsed()
   return (
     <div className="stack">
-      {groupLists(lists).map(g => (
-        <section key={g.title}>
-          <div className="sectitle muted">{g.title}</div>
-          <div className="card">
-            {g.lists.map(l => (
-              <button key={l.id} className="listrow" onClick={() => onOpen(l.id)}>
-                <span className="dot" style={{ background: MODE_DOT[l.mode] }} /><span className="grow ellipsis">{l.name}</span>
-                <span className="count">{openCount(db, l.id) || ''}</span><span className="chev">›</span>
-              </button>
-            ))}
-          </div>
-        </section>
-      ))}
+      {groupLists(lists).map(g => {
+        const closed = collapsed.includes(g.title)
+        return (
+          <section key={g.title}>
+            <GroupTitle className="sectitle muted" title={g.title} collapsed={closed} onToggle={() => toggle(g.title)} count={g.lists.reduce((n, l) => n + openCount(db, l.id), 0)} />
+            {!closed && (
+              <div className="card">
+                {g.lists.map(l => (
+                  <button key={l.id} className="listrow" onClick={() => onOpen(l.id)}>
+                    <span className="dot" style={{ background: MODE_DOT[l.mode] }} /><span className="grow ellipsis">{l.name}</span>
+                    <span className="count">{openCount(db, l.id) || ''}</span><span className="chev">›</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        )
+      })}
       <button className="ghost" onClick={() => { const l = actions.addList({ mode: mode === 'both' ? 'personal' : mode }); onOpen(l.id) }}>+ Nový seznam</button>
+      <p className="muted small-text">Seznamy seskupíš tak, že v seznamu klikneš na Upravit a vyplníš Skupinu. Skupinu sbalíš klepnutím na její název.</p>
     </div>
   )
 }
 
-function ListMenu({ list }: { list: List }) {
+function ListMenu({ list, db }: { list: List; db: DB }) {
   const [open, setOpen] = useState(false)
+  const groups = [...new Set(db.lists.map(l => l.group?.trim()).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, 'cs'))
   return (
     <div className="listmenu">
       <button className="ghost small" onClick={() => setOpen(!open)} aria-expanded={open}>Upravit</button>
@@ -199,6 +231,16 @@ function ListMenu({ list }: { list: List }) {
               <option value="personal">Osobní</option><option value="work">Pracovní</option><option value="both">Oba režimy</option>
             </select>
           </label>
+          {!list.isInbox && (
+            <label>Skupina
+              <input list="list-groups" value={list.group ?? ''} placeholder="Bez skupiny (napiš název nové)" onChange={e => actions.updateList(list.id, { group: e.target.value || undefined })} />
+              <datalist id="list-groups">{groups.map(g => <option key={g} value={g} />)}</datalist>
+            </label>
+          )}
+          {!list.isInbox && groups.length > 0 && (
+            <div className="chips">{groups.filter(g => g !== list.group).map(g => <button key={g} type="button" className="chip" onClick={() => actions.updateList(list.id, { group: g })}>{g}</button>)}
+              {list.group && <button type="button" className="chip" onClick={() => actions.updateList(list.id, { group: undefined })}>Vyjmout ze skupiny</button>}</div>
+          )}
           {!list.isInbox && <DeleteList list={list} />}
           <button className="small" onClick={() => setOpen(false)}>Hotovo</button>
         </div>
