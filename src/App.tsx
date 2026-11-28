@@ -8,7 +8,6 @@ import { DriveSync, connectDrive, startAutoSync } from './drive'
 import { GOOGLE_CLIENT_ID } from './config'
 import { CALENDAR_SCOPE, CalData, cachedCalendar, calModes, eventsOnDay, fetchCalendar, setCalMode } from './calendar'
 import { getToken } from './drive'
-import collinoSvg from '../public/collino.svg?raw'
 import { Connections } from './connections'
 
 type View = { kind: 'today' } | { kind: 'week' } | { kind: 'lists' } | { kind: 'list'; id: string } | { kind: 'settings' } | { kind: 'calendar' }
@@ -470,7 +469,7 @@ function Settings({ db }: { db: DB }) {
         <img src="./logo.svg" alt="" width={56} height={56} style={{ borderRadius: 14 }} />
         <h3>Úkolníček</h3>
         <span className="muted">Vyvíjí</span>
-        <div className="collino" role="img" aria-label="collino" dangerouslySetInnerHTML={{ __html: collinoSvg }} />
+        <div className="collino" role="img" aria-label="collino" />
       </section>
     </div>
   )
