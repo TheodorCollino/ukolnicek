@@ -1,5 +1,5 @@
 // Jednoduchý offline režim: aplikace se načte i bez připojení.
-const CACHE = 'ukolnicek-v1'
+const CACHE = 'ukolnicek-v2'
 self.addEventListener('install', e => { self.skipWaiting() })
 self.addEventListener('activate', e => { e.waitUntil(self.clients.claim()) })
 self.addEventListener('fetch', e => {

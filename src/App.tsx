@@ -8,6 +8,7 @@ import { DriveSync, connectDrive, startAutoSync } from './drive'
 import { GOOGLE_CLIENT_ID } from './config'
 import { CALENDAR_SCOPE, CalData, cachedCalendar, calModes, eventsOnDay, fetchCalendar, setCalMode } from './calendar'
 import { getToken } from './drive'
+import collinoSvg from '../public/collino.svg?raw'
 import { Connections } from './connections'
 
 type View = { kind: 'today' } | { kind: 'week' } | { kind: 'lists' } | { kind: 'list'; id: string } | { kind: 'settings' } | { kind: 'calendar' }
@@ -47,7 +48,7 @@ export default function App() {
   return (
     <div className="app" style={{ ['--accent' as string]: accent }}>
       <aside className="sidebar">
-        <div className="brand">Úkolníček</div>
+        <div className="brand"><img src="./logo.svg" alt="" />Úkolníček</div>
         <div className="createrow">
           <button className="primary create" onClick={() => setComposer('text')}><span aria-hidden="true">+</span> Vytvořit úkol</button>
           <button className="mic big" onClick={() => setComposer('voice')} aria-label="Vytvořit úkol hlasem"><Icon name="mic" /></button>
@@ -66,6 +67,7 @@ export default function App() {
 
       <main className="main">
         <header className="top">
+          <div className="topbrand"><img src="./logo.svg" alt="" />Úkolníček</div>
           <div className="mobile-only"><ModeSwitch mode={mode} setMode={setMode} /></div>
           {currentList && <button className="back mobile-only" onClick={() => setView({ kind: 'lists' })}>‹ Seznamy</button>}
           <div className="titlerow">
@@ -463,6 +465,13 @@ function Settings({ db }: { db: DB }) {
       </section>
 
       {msg && <pre className="card pad msg" role="status">{msg}</pre>}
+
+      <section className="card about">
+        <img src="./logo.svg" alt="" width={56} height={56} style={{ borderRadius: 14 }} />
+        <h3>Úkolníček</h3>
+        <span className="muted">Vyvíjí</span>
+        <div className="collino" role="img" aria-label="collino" dangerouslySetInnerHTML={{ __html: collinoSvg }} />
+      </section>
     </div>
   )
 }
