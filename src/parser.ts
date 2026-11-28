@@ -16,7 +16,7 @@ const WEEKDAYS: [string, number][] = [
 ]
 
 // Hranice slova, která funguje i s diakritikou.
-const B = '(?<=^|\\s)'
+const B = '(?:^|\\s)'
 const E = '(?=\\s|$)'
 
 function startOfDay(d: Date) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x }
