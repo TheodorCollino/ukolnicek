@@ -15,5 +15,23 @@ if (isMsAuthReturn()) {
 }
 
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('claude.ai') && !location.hostname.includes('claudeusercontent')) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {})
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {})
 }
+
+/* Aplikace z plochy iPhonu se při návratu nenačítá znovu. Proto při každém návratu
+   zkontrolujeme, jestli na webu není novější verze, a případně se obnovíme. */
+async function checkForUpdate() {
+  if (document.visibilityState !== 'visible' || !location.protocol.startsWith('http') || location.hostname.endsWith('claude.ai')) return
+  try {
+    const r = await fetch('./version.json?t=' + Date.now(), { cache: 'no-store' })
+    if (!r.ok) return
+    const { build } = await r.json()
+    if (build && build !== __BUILD__ && sessionStorage.getItem('reloaded-for') !== build) {
+      sessionStorage.setItem('reloaded-for', build)
+      location.reload()
+    }
+  } catch { /* offline */ }
+}
+document.addEventListener('visibilitychange', checkForUpdate)
+setInterval(checkForUpdate, 10 * 60_000)
+checkForUpdate()

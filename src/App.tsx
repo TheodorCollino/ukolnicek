@@ -47,7 +47,7 @@ export default function App() {
   return (
     <div className="app" style={{ ['--accent' as string]: accent }}>
       <aside className="sidebar">
-        <div className="brand"><img src="./logo.svg" alt="" />Úkolníček</div>
+        <div className="brand"><span className="logo-collino" role="img" aria-label="collino" />Úkolníček</div>
         <div className="createrow">
           <button className="primary create" onClick={() => setComposer('text')}><span aria-hidden="true">+</span> Vytvořit úkol</button>
           <button className="mic big" onClick={() => setComposer('voice')} aria-label="Vytvořit úkol hlasem"><Icon name="mic" /></button>
@@ -66,7 +66,7 @@ export default function App() {
 
       <main className="main">
         <header className="top">
-          <div className="topbrand"><img src="./logo.svg" alt="" />Úkolníček</div>
+          <div className="topbrand"><span className="logo-collino" role="img" aria-label="collino" />Úkolníček</div>
           <div className="mobile-only"><ModeSwitch mode={mode} setMode={setMode} /></div>
           {currentList && <button className="back mobile-only" onClick={() => setView({ kind: 'lists' })}>‹ Seznamy</button>}
           <div className="titlerow">
@@ -115,7 +115,7 @@ function ModeSwitch({ mode, setMode }: { mode: Mode; setMode: (m: Mode) => void 
     <div className="seg" role="group" aria-label="Režim">
       {opts.map(([m, label]) => (
         <button key={m} aria-pressed={mode === m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}
-          style={mode === m ? { color: MODE_ACCENT[m] } : undefined}>{label}</button>
+>{label}</button>
       ))}
     </div>
   )
@@ -512,6 +512,7 @@ function Settings({ db }: { db: DB }) {
         <h3>Úkolníček</h3>
         <span className="muted">Vyvíjí</span>
         <div className="collino" role="img" aria-label="collino" />
+        <span className="muted small-text">Verze {new Date(__BUILD__).toLocaleString('cs-CZ')}</span>
       </section>
     </div>
   )
