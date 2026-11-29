@@ -610,6 +610,10 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
   const [picked, setPicked] = useState<string>(() => toDateInput(new Date()))
   const [, force] = useState(0)
   const on = getPref('cal-connected', false)
+  const [hideDone, setHideDoneState] = useState(() => getPref<boolean>('cal-hide-done', false))
+  const setHideDone = (v: boolean) => { setHideDoneState(v); setPref('cal-hide-done', v) }
+  const [drag, setDrag] = useState<{ id: string; d: number } | null>(null)
+  const dragMoved = useRef(false)
   useEffect(() => setOffset(0), [view])
 
   // rozsah podle zobrazení
@@ -640,7 +644,7 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
       const s = new Date(e.start), en = new Date(e.end)
       return { key: 'e' + e.id, title: e.title, start: s, end: en, allDay: e.allDay, color: MODE_DOT[modes[e.calId] ?? 'both'], time: e.allDay ? undefined : time(s), link: e.link, sub: e.location }
     }),
-    ...tasks.filter(t => t.due && !t.parentId).map(t => {
+    ...tasks.filter(t => t.due && !t.parentId && !(hideDone && t.done)).map(t => {
       const s = new Date(t.due!)
       const lm = db.lists.find(l => l.id === t.listId)?.mode
       return { key: 't' + t.id, title: t.title, start: s, end: new Date(s.getTime() + 1), allDay: !t.hasTime, color: MODE_DOT[taskMode(t, lm)], time: t.hasTime ? time(s) : undefined, task: t, sub: listName(t) }
@@ -686,6 +690,7 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
       <button className="navbtn today" onClick={() => { setOffset(0); setPicked(toDateInput(new Date())) }}>Dnes</button>
       <button className="navbtn" onClick={() => setOffset(offset + 1)} aria-label="Další">›</button>
       <span className="caltitle">{title}</span>
+      <button className={'navbtn hidedone' + (hideDone ? ' on' : '')} aria-pressed={hideDone} onClick={() => setHideDone(!hideDone)} title="Skrýt dokončené úkoly">{hideDone ? '✓ ' : ''}Skrýt dokončené</button>
     </div>
   )
   return (
@@ -767,8 +772,31 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
                 const s = x.task ? sod(x.start) : (x.start < from ? from : x.start)
                 const e = x.task ? addDays(sod(x.start), 1) : (x.end > to ? to : (x.allDay ? x.end : new Date(Math.max(x.end.getTime(), s.getTime() + DAY / 2))))
                 const left = pos(s), width = Math.max(pos(e) - left, 100 / days)
+                const dd = x.task && drag?.id === x.task.id ? drag.d : 0
+                const startDrag = (ev: React.PointerEvent<HTMLButtonElement>) => {
+                  if (ev.pointerType !== 'mouse' || ev.button !== 0 || !x.task) return
+                  if ((ev.target as HTMLElement).closest('.cbox')) return
+                  const id = x.task.id, due = x.task.due!, x0 = ev.clientX
+                  const w = ev.currentTarget.getBoundingClientRect().width / days
+                  dragMoved.current = false
+                  let cur = 0
+                  const move = (m: PointerEvent) => {
+                    if (Math.abs(m.clientX - x0) > 4) dragMoved.current = true
+                    cur = Math.round((m.clientX - x0) / w)
+                    if (dragMoved.current) setDrag({ id, d: cur })
+                  }
+                  const up = () => {
+                    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up)
+                    setDrag(null)
+                    if (cur !== 0) {
+                      const nd = new Date(due); nd.setDate(nd.getDate() + cur)
+                      actions.updateTask(id, { due: nd.toISOString() })
+                    }
+                  }
+                  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+                }
                 return (
-                  <div key={x.key} className="grow">
+                  <div key={x.key} className={'grow' + (dd || (drag && drag.id === x.task?.id) ? ' dragrow' : '')}>
                     <div className="gtrack">
                       {Array.from({ length: days / 7 }, (_, w) => <i key={w} className="gline" style={{ left: (w * 100) / (days / 7) + '%' }} />)}
                       {todayPos > 0 && todayPos < 100 && <i className="gtoday" style={{ left: todayPos + '%' }} />}
@@ -778,9 +806,13 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
                         const bar = x.task
                           ? <span className="gbox" style={{ left: `calc(${left + width / 2}% - 8px)` }}><Box t={x.task} color={x.color} /></span>
                           : <span className="gbar" style={{ left: left + '%', width: width + '%', background: x.color }} />
-                        const label = <span className={'gtext' + (flip ? ' flip' : '') + (x.task?.done ? ' done' : '')} style={style}>{x.time && <b>{x.time} </b>}{x.title}</span>
+                        const nd = dd ? addDays(sod(x.start), dd) : null
+                        const label = <span className={'gtext' + (flip ? ' flip' : '') + (x.task?.done ? ' done' : '')} style={style}>{nd && <b className="gnew">→ {nd.getDate()}. {nd.getMonth() + 1}. </b>}{x.time && <b>{x.time} </b>}{x.title}</span>
                         return x.task
-                          ? <button className="gitem" onClick={() => onOpen(x.task!.id)} title={x.title}>{bar}{label}</button>
+                          ? <button className={'gitem task' + (dd ? ' moving' : '')} style={dd ? { transform: `translateX(${dd * 100 / days}%)` } : undefined}
+                              onPointerDown={startDrag}
+                              onClick={() => { if (dragMoved.current) { dragMoved.current = false; return } onOpen(x.task!.id) }}
+                              title={x.title + ' (přetažením změníš termín)'}>{bar}{label}</button>
                           : <a className="gitem" href={x.link} target="_blank" rel="noreferrer" title={x.title}>{bar}{label}</a>
                       })()}
                     </div>

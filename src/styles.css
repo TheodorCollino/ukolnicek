@@ -252,3 +252,13 @@ a.navitem { color: var(--text); text-decoration: none; }
 .weekgrid, .monthgrid { overscroll-behavior-x: contain; touch-action: pan-y; }
 .weekgrid, .monthgrid { cursor: grab; user-select: none; -webkit-user-select: none; } .weekgrid.dragging, .monthgrid.dragging { cursor: grabbing; }
 .gtext.done { text-decoration: line-through; color: var(--muted); }
+/* Gantt: přetažení úkolu na nový termín, skrytí dokončených */
+.calnav .hidedone{margin-left:auto;padding:0 12px;font-size:13px;white-space:nowrap}
+.calnav .hidedone.on{background:var(--btn, #1B1F3A);color:#fff;border-color:transparent}
+.gantt .gitem.task{cursor:grab}
+.gantt .gitem.task.moving{cursor:grabbing;z-index:3}
+.gantt .gitem.moving .gtext{box-shadow:0 2px 8px rgba(0,0,0,.18)}
+.gantt .gnew{color:var(--accent, #2F5FD0)}
+.gantt .dragrow{background:var(--soft)}
+body:has(.gitem.moving){cursor:grabbing;user-select:none}
+@media (max-width: 899px){ .calnav{flex-wrap:wrap;row-gap:8px} .calnav .hidedone{margin-left:0} }
