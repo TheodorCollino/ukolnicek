@@ -276,3 +276,9 @@ body:has(.gitem.moving){cursor:grabbing;user-select:none}
 .searchclear{width:24px;height:24px;border-radius:12px;color:var(--muted);font-size:18px;line-height:1;display:inline-flex;align-items:center;justify-content:center}
 .searchclear:hover{background:var(--soft);color:var(--text)}
 .top .mobile-only .search{margin-top:10px}
+/* sbalitelné karty */
+.card.pad > h3:first-child{cursor:pointer;display:flex;align-items:center;gap:8px;user-select:none}
+.card.pad > h3:first-child::before{content:'›';display:inline-block;color:var(--muted);font-size:18px;line-height:1;transform:rotate(90deg);transition:transform .15s}
+.card.pad.folded > h3:first-child::before{transform:none}
+.card.pad.folded > :not(h3:first-child){display:none}
+.card.pad.folded > h3:first-child{margin-bottom:0}
