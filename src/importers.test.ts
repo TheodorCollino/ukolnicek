@@ -94,3 +94,31 @@ it('převede úkoly z TickTicku (JSON z konektoru) bez duplicit', () => {
   expect(db.tasks.find(t => t.title === 'Schůzka')!.listId).toBe('inbox')
   expect(importTickTickJson(db, j).added).toBe(0)
 })
+
+it('úkol z chatu: vlastní seznam podle názvu, režim, čas a ochrana místních úprav', () => {
+  const db = _empty()
+  importTickTickJson(db, JSON.stringify({ format: 'ticktick-v1', lists: [{ id: 'p1', name: '🏡OSOBNÍ', mode: 'personal' }], tasks: [] }))
+  const osobni = db.lists.find(l => l.name === '🏡OSOBNÍ')!
+  const file = (ukoly: object[], vygenerovano = '2026-11-29T10:00:00.000Z') => JSON.stringify({ aplikace: 'claude', verze_formatu: 1, vygenerovano, ukoly })
+  importFeed(db, file([{ id: 'c1', nazev: 'Koupit dárek', termin: '2026-12-05T17:30', seznam: 'Osobní', rezim: 'osobni' }]), 'ukoly-claude-c1.json')
+  const a = db.tasks.find(t => t.title === 'Koupit dárek')!
+  expect(a.listId).toBe(osobni.id)
+  expect(a.hasTime).toBe(true)
+  expect(new Date(a.due!).getHours()).toBe(17)
+  expect(db.lists.filter(l => l.externalId?.startsWith('feed:'))).toHaveLength(0)
+
+  // bez seznamu: "Od Clauda" pro oba režimy, režim nese úkol
+  importFeed(db, file([{ id: 'c2', nazev: 'Zavolat Novákovi', rezim: 'pracovni' }]), 'ukoly-claude-c2.json')
+  importFeed(db, file([{ id: 'c3', nazev: 'Vyzvednout boty', rezim: 'osobni' }]), 'ukoly-claude-c3.json')
+  const od = db.lists.find(l => l.name === 'Od Clauda')!
+  expect(od.mode).toBe('both')
+  expect(db.tasks.find(t => t.title === 'Zavolat Novákovi')!.mode).toBe('work')
+  expect(db.tasks.find(t => t.title === 'Vyzvednout boty')!.mode).toBe('personal')
+
+  // přesun v Úkolníčku po vzniku souboru: nový import (např. na jiném zařízení) ho nevrátí
+  const b = db.tasks.find(t => t.title === 'Zavolat Novákovi')!
+  b.listId = osobni.id; b.updatedAt = '2026-11-29T11:00:00.000Z'
+  importFeed(db, file([{ id: 'c2', nazev: 'Zavolat Novákovi', rezim: 'pracovni' }]), 'ukoly-claude-c2.json')
+  expect(b.listId).toBe(osobni.id)
+  expect(JSON.parse(buildDoneFile(db, 'claude')).aplikace).toBe('claude')
+})

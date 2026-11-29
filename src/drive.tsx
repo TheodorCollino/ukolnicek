@@ -97,8 +97,15 @@ async function findFolder(): Promise<string> {
 type DriveFile = { id: string; name: string; modifiedTime: string }
 async function listFolder(folderId: string): Promise<DriveFile[]> {
   const q = encodeURIComponent(`'${folderId}' in parents and trashed=false`)
-  const j = await (await api(`/files?q=${q}&fields=files(id,name,modifiedTime)&pageSize=200`)).json()
-  return j.files ?? []
+  const out: DriveFile[] = []
+  let page = ''
+  // úkoly z chatu jsou po jednom souboru, složka tak může mít stovky souborů
+  do {
+    const j = await (await api(`/files?q=${q}&fields=nextPageToken,files(id,name,modifiedTime)&pageSize=1000${page ? '&pageToken=' + encodeURIComponent(page) : ''}`)).json()
+    out.push(...(j.files ?? []))
+    page = j.nextPageToken ?? ''
+  } while (page)
+  return out
 }
 
 const download = async (id: string) => (await api(`/files/${id}?alt=media`)).text()
