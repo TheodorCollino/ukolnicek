@@ -4,7 +4,7 @@ import { getDB, getPref, mutate, replaceDB, setPref, syncWrite } from './store'
 import { googleFetch } from './drive'
 import { msFetch, msConnected } from './microsoft'
 import { syncMail } from './gmail'
-import { MIRROR_PREFIX, MirrorApi, dropMirrorCopies, mirrorToGoogle } from './mirror'
+import { MIRROR_PREFIX, MirrorApi, MirrorTask, dropMirrorCopies, mirrorToGoogle } from './mirror'
 
 /* ---------- Google Tasks (sem zapisuje i Gemini) ---------- */
 
@@ -70,6 +70,16 @@ const mirrorApi: MirrorApi = {
   async createTask(listId, body) { return (await (await gt(`/lists/${listId}/tasks`, { method: 'POST', headers: json, body: JSON.stringify(body) })).json()).id },
   async updateTask(listId, id, body) { await gt(`/lists/${listId}/tasks/${id}`, { method: 'PATCH', headers: json, body: JSON.stringify(body) }) },
   async deleteTask(listId, id) { await gt(`/lists/${listId}/tasks/${id}`, { method: 'DELETE' }) },
+  async listTasks(listId) {
+    const out: MirrorTask[] = []
+    let page = ''
+    do {
+      const j = await (await gt(`/lists/${listId}/tasks?showCompleted=true&showHidden=true&maxResults=100${page ? '&pageToken=' + page : ''}`)).json()
+      for (const x of j.items ?? []) if (!x.deleted) out.push(x)
+      page = j.nextPageToken ?? ''
+    } while (page)
+    return out
+  },
 }
 
 /** Zrcadlo běží jen se sdílenými daty (Google Drive), jinak by zařízení s prázdnými daty zakládalo duplicity. */

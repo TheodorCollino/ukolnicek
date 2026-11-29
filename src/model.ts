@@ -97,7 +97,8 @@ export function guessMode(name: string): Mode {
 /** Barvy jsou v styles.css (proměnné), tady jen odkazy na ně, aby seděly i v tmavém režimu. */
 export const PRIORITY_COLORS = ['var(--p0)', 'var(--p1)', 'var(--p2)', 'var(--p3)']
 export const PRIORITY_LABELS = ['Žádná', 'Nízká', 'Střední', 'Vysoká']
-export const MODE_ACCENT: Record<Mode, string> = { personal: 'var(--personal)', work: 'var(--work)', both: 'var(--brand)' }
+/** Zvýraznění v aplikaci je ve všech režimech stejné (tmavě modrá podle PhotoVaN); režim ukazují jen tečky. */
+export const MODE_ACCENT: Record<Mode, string> = { personal: 'var(--brand)', work: 'var(--brand)', both: 'var(--brand)' }
 /** Barva tečky seznamu, kalendáře, štítku: vždy podle režimu. */
 export const MODE_DOT: Record<Mode, string> = { personal: 'var(--personal)', work: 'var(--work)', both: 'var(--shared)' }
 export const MODE_LABEL: Record<Mode, string> = { personal: 'Osobní', work: 'Pracovní', both: 'Oba režimy' }

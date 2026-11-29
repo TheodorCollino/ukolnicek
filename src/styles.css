@@ -267,3 +267,4 @@ body:has(.gitem.moving){cursor:grabbing;user-select:none}
 .gwhen.head{font-weight:600}
 .gwhen.moving{color:var(--accent)}
 .rowtitle.untitled{color:var(--muted);font-style:italic}
+.navsep{border:0;border-top:1px solid var(--line);margin:0 4px;width:auto}

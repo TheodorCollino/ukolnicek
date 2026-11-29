@@ -61,11 +61,14 @@ export default function App() {
           <NavItem active={view.kind === 'today'} onClick={() => setView({ kind: 'today' })} icon="sun" label="Dnes" count={todayCount(tasks)} />
           <NavItem active={view.kind === 'week'} onClick={() => setView({ kind: 'week' })} icon="week" label="Příštích 7 dní" />
           <NavItem active={view.kind === 'calendar'} onClick={() => setView({ kind: 'calendar' })} icon="cal" label="Kalendář" />
-          <a className="navitem" href={MAILSEARCH_URL} target="hledani-v-poste"><span className="navemoji" aria-hidden="true">✉︎</span><span className="grow">Hledání v poště</span><span className="muted">↗</span></a>
         </nav>
+        <hr className="navsep" />
         <ListGroups db={db} lists={listsInMode} activeId={currentList?.id} onOpen={id => setView({ kind: 'list', id })} />
         <button className="ghost small" onClick={() => { const l = actions.addList({ mode: mode === 'both' ? 'personal' : mode }); setView({ kind: 'list', id: l.id }) }}>+ Nový seznam</button>
         <div className="spacer" />
+        <nav className="nav">
+          <a className="navitem" href={MAILSEARCH_URL} target="hledani-v-poste"><span className="navemoji" aria-hidden="true">✉︎</span><span className="grow">Hledání v poště</span><span className="muted">↗</span></a>
+        </nav>
         <NavItem active={view.kind === 'settings'} onClick={() => setView({ kind: 'settings' })} icon="gear" label="Nastavení" />
       </aside>
 

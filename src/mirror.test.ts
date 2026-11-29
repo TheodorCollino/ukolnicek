@@ -73,3 +73,26 @@ it('přejmenovaný zrcadlový seznam načtený z Google Tasks uklidí a úkoly n
   expect(db.lists.map(l => l.id)).toEqual(['inbox', 'w', 'gtasks:MY'])
   expect(db.tasks.filter(t => !t.deleted).map(t => t.title)).toEqual(['KD', 'Koupit mléko', 'c'])
 })
+
+import { pullChanges } from './mirror'
+it('převezme odškrtnutí, přejmenování, nový a smazaný úkol z Google Tasks', () => {
+  const db = emptyDB()
+  const L = db.lists[0]; L.mirrorId = 'M'
+  const old = '2026-11-29T10:00:00.000Z', later = '2026-11-29T12:00:00.000Z'
+  const a = newTask({ title: 'A', listId: L.id }); Object.assign(a, { mirrorId: 'a', mirrorList: 'M', updatedAt: old, mirroredAt: old })
+  const b = newTask({ title: 'B', listId: L.id }); Object.assign(b, { mirrorId: 'b', mirrorList: 'M', updatedAt: old, mirroredAt: old })
+  const c = newTask({ title: 'C', listId: L.id }); Object.assign(c, { mirrorId: 'c', mirrorList: 'M', updatedAt: later, mirroredAt: later })
+  db.tasks.push(a, b, c)
+  pullChanges(db, new Map([['M', [
+    { id: 'a', title: 'A nově', status: 'completed', updated: later, notes: 'Osobní · Inbox' },
+    { id: 'c', title: 'C', status: 'completed', updated: old, notes: 'Osobní · Inbox' }, // starší než místní změna
+    { id: 'n', title: 'Od Gemini', status: 'needsAction', updated: later },
+    { id: 'm', title: 'kopie', status: 'needsAction', updated: later, notes: 'Pracovní · X' },
+  ]]]), new Map([['Úkolníček · Inbox', [L]]]))
+  expect(a.done).toBe(true); expect(a.title).toBe('A nově')
+  expect(b.deleted).toBe(true)
+  expect(c.done).toBe(false)
+  const n = db.tasks.find(t => t.title === 'Od Gemini')!
+  expect(n.listId).toBe(L.id); expect(n.mirrorId).toBe('n')
+  expect(db.tasks.some(t => t.title === 'kopie')).toBe(false)
+})

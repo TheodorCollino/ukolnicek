@@ -1,4 +1,5 @@
-import { DB, List, MODE_LABEL, Task, taskMode } from './model'
+import { DB, INBOX_ID, List, MODE_LABEL, Task, taskMode } from './model'
+import { newTask } from './importers'
 
 /*
  * Zrcadlo do Google Tasks, aby úkoly našlo i Gemini v telefonu.
@@ -20,7 +21,10 @@ export interface MirrorApi {
   createTask(listId: string, body: object): Promise<string>
   updateTask(listId: string, id: string, body: object): Promise<void>
   deleteTask(listId: string, id: string): Promise<void>
+  /** úkoly v seznamu včetně hotových (pro změny udělané přímo v Google Tasks) */
+  listTasks?(listId: string): Promise<MirrorTask[]>
 }
+export interface MirrorTask { id: string; title: string; notes?: string; status: string; due?: string; updated: string; completed?: string; parent?: string }
 
 const isoDay = (iso: string) => {
   const d = new Date(iso)
@@ -104,6 +108,7 @@ export async function mirrorToGoogle(db: DB, api: MirrorApi, trash: string[] = [
   }
 
   const listMirror = new Map(lists.filter(l => l.mirrorId && remote.has(l.mirrorId)).map(l => [l.id, l.mirrorId!]))
+  if (api.listTasks) pullChanges(db, await readMirror(api, [...used]), byTitle)
   for (const t of db.tasks) {
     if (ops >= MAX_OPS) break
     const target = listMirror.get(t.listId)
@@ -152,4 +157,67 @@ export function dropMirrorCopies(db: DB, now = new Date().toISOString()): string
     db.lists = db.lists.filter(x => x.id !== l.id)
   }
   return dropped
+}
+
+/* ---------- změny udělané přímo v Google Tasks zpátky do Úkolníčku ---------- */
+
+async function readMirror(api: MirrorApi, ids: string[]) {
+  const out = new Map<string, MirrorTask[]>()
+  for (const id of ids) { try { out.set(id, await api.listTasks!(id)) } catch { /* seznam se nenačetl: tentokrát bez změn */ } }
+  return out
+}
+
+const ymd = (iso?: string) => (iso ? iso.slice(0, 10) : '')
+const localYmd = (iso?: string) => (iso ? isoDay(iso) : '')
+
+/**
+ * Odškrtnutí, přejmenování a změna termínu v Google Tasks se převezmou, když jsou novější
+ * než změna v Úkolníčku. Smazaný úkol se smaže i v Úkolníčku, nový úkol se do Úkolníčku přidá.
+ */
+export function pullChanges(db: DB, remote: Map<string, MirrorTask[]>, byTitle: Map<string, List[]>) {
+  const stamp = () => new Date().toISOString()
+  const known = new Map(db.tasks.filter(t => t.mirrorId).map(t => [t.mirrorId!, t]))
+  for (const [listId, items] of remote) {
+    const ids = new Set(items.map(r => r.id))
+    for (const r of items) {
+      const t = known.get(r.id)
+      if (t) {
+        if (t.deleted || r.updated <= t.updatedAt) continue
+        const done = r.status === 'completed'
+        const title = r.title ?? ''
+        const dueChanged = ymd(r.due) !== localYmd(t.due)
+        if (done === t.done && title === t.title && !dueChanged) continue
+        t.done = done; t.doneAt = done ? (r.completed ?? stamp()) : undefined
+        t.title = title
+        if (dueChanged) {
+          if (!r.due) { t.due = undefined; t.hasTime = false }
+          else {
+            const [y, m, d] = ymd(r.due).split('-').map(Number)
+            const old = t.due ? new Date(t.due) : null
+            const nd = new Date(y, m - 1, d, t.hasTime && old ? old.getHours() : 0, t.hasTime && old ? old.getMinutes() : 0)
+            t.due = nd.toISOString()
+          }
+        }
+        t.updatedAt = stamp(); t.mirroredAt = t.updatedAt
+        continue
+      }
+      // nový úkol založený přímo v Google Tasks (třeba přes Gemini); kopie od zrcadla mají v poznámce režim
+      if (r.status === 'completed' || r.parent || !r.title?.trim() || MIRROR_INFO.test(r.notes || '')) continue
+      const ls = [...byTitle.values()].find(g => g[0]?.mirrorId === listId)
+      const target = ls?.find(l => /:_ostatni$/.test(l.externalId ?? '') || /\(ostatní\)/.test(l.name)) ?? ls?.[0]
+      const nt = newTask({ title: r.title, notes: r.notes || '', listId: target?.id ?? INBOX_ID, origin: 'Google Tasks' })
+      if (r.due) { const [y, m, d] = ymd(r.due).split('-').map(Number); nt.due = new Date(y, m - 1, d).toISOString() }
+      nt.mirrorId = r.id; nt.mirrorList = listId; nt.mirroredAt = nt.updatedAt
+      db.tasks.push(nt); known.set(r.id, nt)
+    }
+    // smazané v Google Tasks: smazat i v Úkolníčku
+    // (hotové nechat: Google je sám uklízí; při podezřele velkém úbytku nemazat nic, spíš jde o chybu)
+    const mirrored = db.tasks.filter(t => t.mirrorList === listId && t.mirrorId && !t.deleted)
+    const gone = mirrored.filter(t => !ids.has(t.mirrorId!) && !t.done)
+    if (gone.length > 5 && gone.length > mirrored.length * 0.3) continue
+    for (const t of gone) {
+      t.deleted = true; t.updatedAt = stamp(); t.mirroredAt = t.updatedAt
+      t.mirrorId = undefined; t.mirrorList = undefined
+    }
+  }
 }
