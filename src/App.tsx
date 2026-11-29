@@ -562,6 +562,26 @@ const monday = (d: Date) => addDays(sod(d), -((d.getDay() + 6) % 7))
 const sameDay = (a: Date, b: Date) => toDateInput(a) === toDateInput(b)
 const WD = ['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne']
 
+/** Posun o období gestem: vodorovný posun na trackpadu nebo přejetí prstem. */
+function useSwipe(prev: () => void, next: () => void) {
+  const acc = useRef(0), lock = useRef(0), touch = useRef<{ x: number; y: number } | null>(null)
+  return {
+    onWheel: (e: React.WheelEvent) => {
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return
+      const now = Date.now()
+      if (now < lock.current) return
+      acc.current += e.deltaX
+      if (Math.abs(acc.current) > 80) { (acc.current > 0 ? next : prev)(); acc.current = 0; lock.current = now + 600 }
+    },
+    onTouchStart: (e: React.TouchEvent) => { const t = e.touches[0]; touch.current = { x: t.clientX, y: t.clientY } },
+    onTouchEnd: (e: React.TouchEvent) => {
+      const s = touch.current; touch.current = null; if (!s) return
+      const t = e.changedTouches[0], dx = t.clientX - s.x, dy = t.clientY - s.y
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) (dx < 0 ? next : prev)()
+    },
+  }
+}
+
 function useWideScreen() {
   const q = '(min-width: 900px)'
   const [wide, setWide] = useState(() => window.matchMedia(q).matches)
@@ -627,6 +647,16 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
     ? cap(monthRef.toLocaleDateString('cs-CZ', { month: 'long', year: 'numeric' }))
     : `${from.getDate()}. ${from.getMonth() + 1}. – ${addDays(to, -1).getDate()}. ${addDays(to, -1).getMonth() + 1}. ${addDays(to, -1).getFullYear()}`
 
+  const swipe = useSwipe(() => setOffset(o => o - 1), () => setOffset(o => o + 1))
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement
+      if (view === 'gantt' || t.closest('input, textarea, select, [contenteditable]')) return
+      if (e.key === 'ArrowLeft') setOffset(o => o - 1)
+      if (e.key === 'ArrowRight') setOffset(o => o + 1)
+    }
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
+  }, [view])
   const wideScreen = useWideScreen()
   const [navSlot, setNavSlot] = useState<HTMLElement | null>(null)
   useEffect(() => { setNavSlot(wideScreen ? document.getElementById('calnav-slot') : null) }, [wideScreen])
@@ -653,7 +683,7 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
 
       {view === 'week' && <>
         {offset === 0 && overdue.length > 0 && <TaskSectionView s={{ id: 'overdue', title: 'Zpožděné úkoly', tone: 'red', tasks: sortTasks(overdue) }} db={db} showList showMode={mode === 'both'} onOpen={onOpen} openId={openId} />}
-        <div className="weekgrid">
+        <div className="weekgrid" {...swipe}>
           {Array.from({ length: 7 }, (_, i) => addDays(from, i)).map(d => {
             const its = onDay(d)
             return (
@@ -667,7 +697,7 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
       </>}
 
       {view === 'month' && <>
-        <div className="monthgrid card">
+        <div className="monthgrid card" {...swipe}>
           {WD.map(w => <div key={w} className="mhead">{w}</div>)}
           {Array.from({ length: days }, (_, i) => addDays(from, i)).map(d => {
             const its = onDay(d)
