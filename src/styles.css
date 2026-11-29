@@ -227,3 +227,7 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; font
 .gbar.task { top: 11px; height: 12px; min-width: 12px; border-radius: 6px; opacity: 1; }
 @media (max-width: 899px) { .seg.calswitch { gap: 4px; } .seg.calswitch button { padding: 0 9px; height: 32px; font-size: 13px; } .glabel { flex-basis: 130px; } }
 a.btnlink { display: inline-flex; align-items: center; background: var(--btn); color: #fff; border-radius: 999px; padding: 0 14px; min-height: 34px; font-weight: 600; font-size: 14px; text-decoration: none; }
+
+/* přepnutí do Hledání v poště */
+.appswitch { margin-left: auto; font-size: 14px; font-weight: 600; color: var(--accent); text-decoration: none; border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; background: var(--surface); white-space: nowrap; }
+.sidebar .appswitch { margin: 0 0 8px; align-self: flex-start; }

@@ -64,12 +64,13 @@ export default function App() {
         <ListGroups db={db} lists={listsInMode} activeId={currentList?.id} onOpen={id => setView({ kind: 'list', id })} />
         <button className="ghost small" onClick={() => { const l = actions.addList({ mode: mode === 'both' ? 'personal' : mode }); setView({ kind: 'list', id: l.id }) }}>+ Nový seznam</button>
         <div className="spacer" />
+        <a className="appswitch" href={MAILSEARCH_URL} target="_blank" rel="noreferrer">✉︎ Hledání v poště</a>
         <NavItem active={view.kind === 'settings'} onClick={() => setView({ kind: 'settings' })} icon="gear" label="Nastavení" />
       </aside>
 
       <main className="main">
         <header className="top">
-          <div className="topbrand"><span className="logo-collino" role="img" aria-label="collino" />Úkolníček</div>
+          <div className="topbrand"><span className="logo-collino" role="img" aria-label="collino" />Úkolníček<a className="appswitch" href={MAILSEARCH_URL} target="_blank" rel="noreferrer">✉︎ Pošta</a></div>
           <div className="mobile-only"><ModeSwitch mode={mode} setMode={setMode} /></div>
           {currentList && <button className="back mobile-only" onClick={() => setView({ kind: 'lists' })}>‹ Seznamy</button>}
           <div className="titlerow">
