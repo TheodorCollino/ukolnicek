@@ -27,13 +27,14 @@ export interface Provider {
   lists(): Promise<RemoteList[]>
   tasks(listId: string): Promise<RemoteTask[]>
   create(listId: string, t: Task): Promise<RemoteTask>
-  update(listId: string, id: string, t: Task): Promise<void>
+  /** může vrátit úkol tak, jak ho služba po změně uložila */
+  update(listId: string, id: string, t: Task): Promise<RemoteTask | void>
   remove(listId: string, id: string): Promise<void>
   /** jak služba uloží místní prioritu (aby se nepřepisovala tam a zpět) */
   normPriority?(p: number): number
 }
 
-export interface SyncResult { added: number; pushed: number; lists: number }
+export interface SyncResult { added: number; pushed: number; lists: number; failed: string[] }
 
 const day = (iso?: string) => {
   if (!iso) return ''
@@ -51,7 +52,7 @@ export const isoToDateOnly = day
 const OLD_DONE_DAYS = 30
 
 export async function syncProvider(db: DB, p: Provider, mode: Mode): Promise<SyncResult> {
-  const res: SyncResult = { added: 0, pushed: 0, lists: 0 }
+  const res: SyncResult = { added: 0, pushed: 0, lists: 0, failed: [] }
   const pre = p.key + ':'
   const listByExt = new Map(db.lists.filter(l => l.externalId?.startsWith(pre)).map(l => [l.externalId!, l]))
   const remoteLists = await p.lists()
@@ -95,8 +96,10 @@ export async function syncProvider(db: DB, p: Provider, mode: Mode): Promise<Syn
       }
       if (!differs(t, r, p)) { t.syncedAt = t.updatedAt; continue }
       if (localChanged && t.updatedAt > r.updated) {
-        await p.update(rl.id, r.id, t); res.pushed++
-        t.syncedAt = t.updatedAt
+        const saved = await p.update(rl.id, r.id, t); res.pushed++
+        // služba změnu nepřijala: nahlásit a nechat místní stav, ať se odškrtnutí nevrátí
+        if (saved && saved.done !== t.done) { res.failed.push(t.title); t.updatedAt = new Date(Math.max(Date.now(), new Date(saved.updated).getTime() + 1)).toISOString() }
+        else t.syncedAt = t.updatedAt
       } else {
         const f = fromRemote(r)
         if (day(f.due) === day(t.due)) { f.due = t.due; f.hasTime = t.hasTime }

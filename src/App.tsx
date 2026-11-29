@@ -377,7 +377,7 @@ function TaskRow({ t, db, showList, showMode, onOpen, active }: { t: Task; db: D
     <div className={'row' + (t.done ? ' done' : '') + (active ? ' active' : '')}>
       <Check done={t.done} priority={t.priority} onClick={() => actions.toggle(t.id)} label={t.title} />
       <button className="rowmain" onClick={() => onOpen(t.id)}>
-        <span className="rowtitle">{t.title}</span>
+        <span className={'rowtitle' + (t.title.trim() ? '' : ' untitled')}>{t.title.trim() || '(bez názvu)'}</span>
         <span className="meta">
           {due && <span className={'due ' + due.tone}>{due.text}</span>}
           {showList && list && <span className="ellipsis">{showMode && <span className="dot sm" style={{ background: MODE_DOT[list.mode] }} title={MODE_LABEL[list.mode]} />}{list.name}</span>}
@@ -647,7 +647,7 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
     ...tasks.filter(t => t.due && !t.parentId && !(hideDone && t.done)).map(t => {
       const s = new Date(t.due!)
       const lm = db.lists.find(l => l.id === t.listId)?.mode
-      return { key: 't' + t.id, title: t.title, start: s, end: new Date(s.getTime() + 1), allDay: !t.hasTime, color: MODE_DOT[taskMode(t, lm)], time: t.hasTime ? time(s) : undefined, task: t, sub: listName(t) }
+      return { key: 't' + t.id, title: t.title.trim() || '(bez názvu)', start: s, end: new Date(s.getTime() + 1), allDay: !t.hasTime, color: MODE_DOT[taskMode(t, lm)], time: t.hasTime ? time(s) : undefined, task: t, sub: listName(t) }
     }),
   ]
   const onDay = (d: Date) => {
@@ -761,6 +761,7 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
           <div className="gantt card">
             <div className="gscroll">
               <div className="grow-head">
+                <div className="gwhen head">Termín</div>
                 <div className="gtrack">
                   {Array.from({ length: days / 7 }, (_, w) => addDays(from, w * 7)).map(w => (
                     <span key={w.toISOString()} className="gweek" style={{ left: pos(w) + '%', width: 100 / (days / 7) + '%' }}>{w.getDate()}. {w.getMonth() + 1}.</span>
@@ -797,6 +798,13 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
                 }
                 return (
                   <div key={x.key} className={'grow' + (dd || (drag && drag.id === x.task?.id) ? ' dragrow' : '')}>
+                    <div className={'gwhen' + (dd ? ' moving' : '')}>{(() => {
+                      const fd = (d: Date) => `${WD[(d.getDay() + 6) % 7].toLowerCase()} ${d.getDate()}. ${d.getMonth() + 1}.`
+                      const a = dd ? addDays(x.start, dd) : x.start
+                      const lastDay = x.allDay ? addDays(x.end, -1) : x.end
+                      const multi = !x.task && !sameDay(x.start, lastDay) && lastDay > x.start
+                      return <>{fd(a)}{multi && <> – {fd(lastDay)}</>}{x.time && <b> {x.time}</b>}</>
+                    })()}</div>
                     <div className="gtrack">
                       {Array.from({ length: days / 7 }, (_, w) => <i key={w} className="gline" style={{ left: (w * 100) / (days / 7) + '%' }} />)}
                       {todayPos > 0 && todayPos < 100 && <i className="gtoday" style={{ left: todayPos + '%' }} />}
@@ -807,7 +815,7 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
                           ? <span className="gbox" style={{ left: `calc(${left + width / 2}% - 8px)` }}><Box t={x.task} color={x.color} /></span>
                           : <span className="gbar" style={{ left: left + '%', width: width + '%', background: x.color }} />
                         const nd = dd ? addDays(sod(x.start), dd) : null
-                        const label = <span className={'gtext' + (flip ? ' flip' : '') + (x.task?.done ? ' done' : '')} style={style}>{nd && <b className="gnew">→ {nd.getDate()}. {nd.getMonth() + 1}. </b>}{x.time && <b>{x.time} </b>}{x.title}</span>
+                        const label = <span className={'gtext' + (flip ? ' flip' : '') + (x.task?.done ? ' done' : '')} style={style}>{nd && <b className="gnew">→ {nd.getDate()}. {nd.getMonth() + 1}. </b>}{x.title}</span>
                         return x.task
                           ? <button className={'gitem task' + (dd ? ' moving' : '')} style={dd ? { transform: `translateX(${dd * 100 / days}%)` } : undefined}
                               onPointerDown={startDrag}

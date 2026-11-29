@@ -3,7 +3,7 @@ import { DB, List, Task } from './model'
 import { getDB, getPref, mutate, replaceDB, setOnChange, setPref, syncWrite } from './store'
 import { buildDoneFile, feedApps, importFeed, importTickTickJson } from './importers'
 import { GOOGLE_CLIENT_ID } from './config'
-import { servicesConnected, syncServices } from './services'
+import { pushGoogleTasksNow, servicesConnected, syncServices } from './services'
 
 /*
  * Synchronizace přes Google Drive, bez vlastního serveru.
@@ -200,7 +200,12 @@ export function startAutoSync(onStatus: (s: string) => void) {
   started = true
   const tick = () => { if (document.visibilityState === 'visible') syncNow().then(onStatus).catch(e => onStatus('Chyba: ' + e.message)) }
   let t: ReturnType<typeof setTimeout> | undefined
-  setOnChange(() => { clearTimeout(t); t = setTimeout(tick, 4000) })
+  let q: ReturnType<typeof setTimeout> | undefined
+  setOnChange(() => {
+    clearTimeout(t); t = setTimeout(tick, 4000)
+    // odškrtnutí úkolu z Google Tasks poslat hned, ne až s celou synchronizací
+    clearTimeout(q); q = setTimeout(() => { pushGoogleTasksNow().then(n => { if (n.length) onStatus(n.join('\n')) }) }, 700)
+  })
   document.addEventListener('visibilitychange', tick)
   setInterval(tick, 2 * 60_000)
   tick()

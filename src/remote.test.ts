@@ -55,6 +55,20 @@ describe('synchronizace se službou', () => {
     await syncProvider(db, p, 'personal')
     expect(db.tasks[0].deleted).toBe(true)
   })
+
+  it('když služba odškrtnutí nepřijme, nahlásí to a úkol v Úkolníčku zůstane hotový', async () => {
+    const { p, store } = fake()
+    p.update = async (id, rid) => { const r = store[id].find(x => x.id === rid)!; r.updated = new Date().toISOString(); return { ...r } }
+    const db = emptyDB()
+    await syncProvider(db, p, 'personal')
+    await new Promise(r => setTimeout(r, 5))
+    Object.assign(db.tasks[0], { done: true, doneAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
+    const r = await syncProvider(db, p, 'personal')
+    expect(r.failed).toEqual(['Od Gemini'])
+    await new Promise(r => setTimeout(r, 5))
+    await syncProvider(db, p, 'personal')
+    expect(db.tasks[0].done).toBe(true)
+  })
 })
 
 import { cleanSubject } from './gmail'

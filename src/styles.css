@@ -262,3 +262,8 @@ a.navitem { color: var(--text); text-decoration: none; }
 .gantt .dragrow{background:var(--soft)}
 body:has(.gitem.moving){cursor:grabbing;user-select:none}
 @media (max-width: 899px){ .calnav{flex-wrap:wrap;row-gap:8px} .calnav .hidedone{margin-left:0} }
+.gwhen{flex:0 0 132px;display:flex;align-items:center;flex-wrap:wrap;column-gap:4px;padding:0 10px;font-size:12px;color:var(--muted);border-right:1px solid var(--line);white-space:nowrap;font-variant-numeric:tabular-nums}
+.gwhen b{color:var(--text);font-weight:600}
+.gwhen.head{font-weight:600}
+.gwhen.moving{color:var(--accent)}
+.rowtitle.untitled{color:var(--muted);font-style:italic}

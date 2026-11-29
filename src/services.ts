@@ -1,6 +1,6 @@
 import { DB, Task } from './model'
 import { Provider, RemoteTask, dateOnlyToIso, isoToDateOnly, syncProvider } from './remote'
-import { getDB, getPref, replaceDB, setPref, syncWrite } from './store'
+import { getDB, getPref, mutate, replaceDB, setPref, syncWrite } from './store'
 import { googleFetch } from './drive'
 import { msFetch, msConnected } from './microsoft'
 import { syncMail } from './gmail'
@@ -45,7 +45,7 @@ export const googleTasks: Provider = {
     return gtTask(await (await gt(`/lists/${listId}/tasks`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: gtBody(t) })).json())
   },
   async update(listId, id, t) {
-    await gt(`/lists/${listId}/tasks/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: gtBody(t) })
+    return gtTask(await (await gt(`/lists/${listId}/tasks/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: gtBody(t) })).json())
   },
   async remove(listId, id) { await gt(`/lists/${listId}/tasks/${id}`, { method: 'DELETE' }) },
 }
@@ -125,6 +125,31 @@ export const microsoftTodo: Provider = {
   async remove(listId, id) { await msFetch(`${G}/lists/${listId}/tasks/${id}`, { method: 'DELETE' }) },
 }
 
+/* ---------- rychlé odeslání změn do Google Tasks ---------- */
+
+/**
+ * Odškrtnutí nebo úprava úkolu z Google Tasks se pošle hned (do pár sekund),
+ * ne až s celou synchronizací. Úspěšně odeslané úkoly se označí jako synchronizované.
+ */
+let quickRunning = false
+export async function pushGoogleTasksNow(): Promise<string[]> {
+  const notes: string[] = []
+  if (quickRunning || !getPref('gtasks-connected', false)) return notes
+  quickRunning = true
+  try {
+    const pending = getDB().tasks.filter(t => t.source === 'gtasks' && t.externalId && !t.deleted && !t.parentId && t.updatedAt > (t.syncedAt ?? ''))
+    for (const t of pending) {
+      const [, listId, id] = t.externalId!.split(':')
+      if (!listId || !id) continue
+      const r = await googleTasks.update(listId, id, t)
+      if (r && r.done !== t.done) { notes.push(`Google Tasks nepřijal změnu úkolu „${t.title || 'bez názvu'}“.`); continue }
+      syncWrite(() => mutate(d => { const x = d.tasks.find(y => y.id === t.id); if (x && x.updatedAt === t.updatedAt) x.syncedAt = x.updatedAt }))
+    }
+  } catch (e) { notes.push((e as Error).message) }
+  finally { quickRunning = false }
+  return notes
+}
+
 /* ---------- spuštění ---------- */
 
 export function servicesConnected() {
@@ -147,6 +172,7 @@ export async function syncServices(notes: string[]) {
       const r = await syncProvider(work, p, 'personal')
       syncWrite(() => replaceDB(applySynced(getDB(), work)))
       if (r.added) notes.push(`${p.label}: ${r.added} nových úkolů`)
+      for (const f of r.failed) notes.push(`${p.label} nepřijal změnu úkolu „${f || 'bez názvu'}“.`)
     } catch (e) { notes.push((e as Error).message) }
   }
   await runMirror(notes)
