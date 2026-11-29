@@ -704,7 +704,6 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
           <div className="gantt card">
             <div className="gscroll">
               <div className="grow-head">
-                <div className="glabel" />
                 <div className="gtrack">
                   {Array.from({ length: days / 7 }, (_, w) => addDays(from, w * 7)).map(w => (
                     <span key={w.toISOString()} className="gweek" style={{ left: pos(w) + '%', width: 100 / (days / 7) + '%' }}>{w.getDate()}. {w.getMonth() + 1}.</span>
@@ -718,13 +717,18 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
                 const left = pos(s), width = Math.max(pos(e) - left, 100 / days)
                 return (
                   <div key={x.key} className="grow">
-                    {x.task
-                      ? <button className="glabel" onClick={() => onOpen(x.task!.id)} title={x.title}><span className="ellipsis">{x.title}</span></button>
-                      : <a className="glabel" href={x.link} target="_blank" rel="noreferrer" title={x.title}><span className="ellipsis">{x.title}</span></a>}
                     <div className="gtrack">
                       {Array.from({ length: days / 7 }, (_, w) => <i key={w} className="gline" style={{ left: (w * 100) / (days / 7) + '%' }} />)}
                       {todayPos > 0 && todayPos < 100 && <i className="gtoday" style={{ left: todayPos + '%' }} />}
-                      <span className={'gbar' + (x.task ? ' task' : '')} style={{ left: left + '%', width: width + '%', background: x.color }} title={x.title} />
+                      {(() => {
+                        const flip = left + width > 70
+                        const style = flip ? { right: (100 - left) + '%' } : { left: (left + width) + '%' }
+                        const bar = <span className={'gbar' + (x.task ? ' task' : '')} style={{ left: left + '%', width: width + '%', background: x.color }} />
+                        const label = <span className={'gtext' + (flip ? ' flip' : '')} style={style}>{x.time && <b>{x.time} </b>}{x.title}</span>
+                        return x.task
+                          ? <button className="gitem" onClick={() => onOpen(x.task!.id)} title={x.title}>{bar}{label}</button>
+                          : <a className="gitem" href={x.link} target="_blank" rel="noreferrer" title={x.title}>{bar}{label}</a>
+                      })()}
                     </div>
                   </div>
                 )
