@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { DB, List, Task } from './model'
 import { getDB, getPref, mutate, replaceDB, setOnChange, setPref, syncWrite } from './store'
 import { buildDoneFile, feedApps, importFeed, importTickTickJson } from './importers'
+import { splitFeeds } from './feeds'
 import { GOOGLE_CLIENT_ID } from './config'
 import { dedupeTasks } from './dedupe'
 import { cachedCalendar } from './calendar'
@@ -163,7 +164,12 @@ async function doSync(): Promise<string> {
 
     // 2) úkoly od ostatních zdrojů
     const seen = getPref<Record<string, string>>('feed-seen', {})
-    for (const f of files.filter(f => /^ukoly-.*\.json$/.test(f.name))) {
+    const feeds = splitFeeds(files)
+    // starší kopie stejného souboru (MATRIX nahrává pokaždé novou) do koše
+    for (const f of feeds.old) {
+      try { await api(`/files/${f.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }) } catch { /* nevadí, příště znovu */ }
+    }
+    for (const f of feeds.keep) {
       if (seen[f.name] === f.modifiedTime) continue
       try {
         const text = await download(f.id)
