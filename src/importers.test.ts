@@ -80,3 +80,17 @@ it('úkol v Inboxu se ukáže jen ve svém režimu a ve Vše', () => {
   expect(visibleTasks(db, 'work').map(t => t.title)).toEqual(['pracovní'])
   expect(visibleTasks(db, 'both')).toHaveLength(2)
 })
+
+import { importTickTickJson } from './importers'
+it('převede úkoly z TickTicku (JSON z konektoru) bez duplicit', () => {
+  const db = _empty()
+  const j = JSON.stringify({ format: 'ticktick-v1', lists: [{ id: 'p1', name: '🏡OSOBNÍ', mode: 'personal' }, { id: 'inbox', name: 'Inbox', mode: 'both' }],
+    tasks: [{ id: 'a', list: 'p1', title: 'Nákupy', due: '2026-12-22', allDay: true, priority: 5, items: [{ title: 'mléko', done: false }] },
+            { id: 'b', list: 'inbox', title: 'Schůzka', due: '2026-12-10T09:00:00+01:00', allDay: false }] })
+  expect(importTickTickJson(db, j)).toMatchObject({ added: 2, lists: 1 })
+  const a = db.tasks.find(t => t.title === 'Nákupy')!
+  expect(a.priority).toBe(3); expect(db.lists.find(l => l.id === a.listId)!.mode).toBe('personal')
+  expect(db.tasks.filter(t => t.parentId === a.id)).toHaveLength(1)
+  expect(db.tasks.find(t => t.title === 'Schůzka')!.listId).toBe('inbox')
+  expect(importTickTickJson(db, j).added).toBe(0)
+})

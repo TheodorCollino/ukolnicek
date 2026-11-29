@@ -249,3 +249,45 @@ export function newTask(p: Partial<Task>): Task {
     ...p,
   } as Task
 }
+
+/* ---------- TickTick přes konektor (soubor import-ticktick.json na Google Drive) ---------- */
+
+export interface TickTickJson {
+  format: 'ticktick-v1'
+  lists: { id: string; name: string; mode: Mode }[]
+  tasks: { id: string; list: string; title: string; notes?: string; due?: string | null; allDay?: boolean; priority?: number; tags?: string[]; repeat?: string | null; items?: { title: string; done: boolean }[] }[]
+}
+
+/** Jednorázový převod z TickTicku. Opakovaný import nic nezdvojí a nepřepíše úkoly, které jsi mezitím v Úkolníčku změnil. */
+export function importTickTickJson(db: DB, json: string): ImportResult {
+  const data = JSON.parse(json) as TickTickJson
+  if (data.format !== 'ticktick-v1') throw new Error('import-ticktick.json: neznámý formát.')
+  const res: ImportResult = { added: 0, updated: 0, lists: 0 }
+  const listIds = new Map<string, string>()
+  for (const l of data.lists) {
+    if (l.id === 'inbox') { listIds.set(l.id, INBOX_ID); continue }
+    const ext = 'ticktick-list:' + l.id
+    let list = db.lists.find(x => x.externalId === ext) ?? db.lists.find(x => x.name.toLowerCase() === l.name.toLowerCase() && !x.externalId)
+    if (!list) {
+      list = { id: uid(), name: l.name, color: PALETTE[db.lists.length % PALETTE.length], mode: l.mode, source: 'ticktick', externalId: ext, order: db.lists.length, updatedAt: now() }
+      db.lists.push(list); res.lists++
+    }
+    listIds.set(l.id, list.id)
+  }
+  const byExt = new Map(db.tasks.filter(t => t.externalId).map(t => [t.externalId!, t]))
+  for (const x of data.tasks) {
+    const ext = 'ticktick:' + x.id
+    if (byExt.has(ext)) continue // už převedeno, necháme beze změny
+    const due = x.due ? (x.allDay ? localDateIso(x.due) : normalizeDate(x.due)) : undefined
+    const task = newTask({
+      title: x.title, notes: x.notes ?? '', due, hasTime: !!due && !x.allDay,
+      priority: TT_PRIORITY[String(x.priority ?? 0)] ?? 0, tags: x.tags ?? [], repeat: x.repeat ?? undefined,
+      listId: listIds.get(x.list) ?? INBOX_ID, source: 'ticktick', externalId: ext, origin: 'TickTick',
+    })
+    db.tasks.push(task); byExt.set(ext, task); res.added++
+    ;(x.items ?? []).forEach((it, i) => {
+      db.tasks.push(newTask({ title: it.title, done: it.done, doneAt: it.done ? now() : undefined, listId: task.listId, parentId: task.id, order: i, source: 'ticktick', externalId: `${ext}:check:${i}` }))
+    })
+  }
+  return res
+}

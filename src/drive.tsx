@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { DB, List, Task } from './model'
 import { getDB, getPref, mutate, replaceDB, setOnChange, setPref, syncWrite } from './store'
-import { buildDoneFile, feedApps, importFeed } from './importers'
+import { buildDoneFile, feedApps, importFeed, importTickTickJson } from './importers'
 import { GOOGLE_CLIENT_ID } from './config'
 import { servicesConnected, syncServices } from './services'
 
@@ -152,6 +152,17 @@ async function doSync(): Promise<string> {
         syncWrite(() => mutate(d => { r = importFeed(d, text, f.name) as typeof r }))
         seen[f.name] = f.modifiedTime
         if (r.added) notes.push(`${r.app}: ${r.added} nových úkolů`)
+      } catch (e) { notes.push((e as Error).message) }
+    }
+    // jednorázový převod z TickTicku (soubor připravil Claude přes konektor)
+    const tt = byName.get('import-ticktick.json')
+    if (tt && seen[tt.name] !== tt.modifiedTime) {
+      try {
+        const text = await download(tt.id)
+        let r = { added: 0, updated: 0, lists: 0 }
+        syncWrite(() => mutate(d => { r = importTickTickJson(d, text) }))
+        seen[tt.name] = tt.modifiedTime
+        if (r.added) notes.push(`TickTick: převedeno ${r.added} úkolů`)
       } catch (e) { notes.push((e as Error).message) }
     }
     setPref('feed-seen', seen)
