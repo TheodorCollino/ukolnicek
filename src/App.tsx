@@ -565,7 +565,21 @@ const WD = ['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne']
 /** Posun o období gestem: vodorovný posun na trackpadu nebo přejetí prstem. */
 function useSwipe(prev: () => void, next: () => void) {
   const acc = useRef(0), lock = useRef(0), touch = useRef<{ x: number; y: number } | null>(null)
+  const drag = useRef<{ x: number; y: number } | null>(null), dragged = useRef(false)
   return {
+    onMouseDown: (e: React.MouseEvent) => { if (e.button === 0) { drag.current = { x: e.clientX, y: e.clientY }; dragged.current = false } },
+    onMouseMove: (e: React.MouseEvent) => {
+      const d = drag.current; if (!d) return
+      if (Math.abs(e.clientX - d.x) > 8) { dragged.current = true; (e.currentTarget as HTMLElement).classList.add('dragging') }
+    },
+    onMouseUp: (e: React.MouseEvent) => {
+      const d = drag.current; drag.current = null; (e.currentTarget as HTMLElement).classList.remove('dragging')
+      if (!d) return
+      const dx = e.clientX - d.x, dy = e.clientY - d.y
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) (dx < 0 ? next : prev)()
+    },
+    onMouseLeave: (e: React.MouseEvent) => { drag.current = null; (e.currentTarget as HTMLElement).classList.remove('dragging') },
+    onClickCapture: (e: React.MouseEvent) => { if (dragged.current) { e.stopPropagation(); e.preventDefault(); dragged.current = false } },
     onWheel: (e: React.WheelEvent) => {
       if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return
       const now = Date.now()

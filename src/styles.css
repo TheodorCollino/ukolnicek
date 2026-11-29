@@ -240,3 +240,4 @@ a.navitem { color: var(--text); text-decoration: none; }
 .calnav-slot .calnav { margin: 0; }
 .calnav-slot:empty { display: none; }
 .weekgrid, .monthgrid { overscroll-behavior-x: contain; touch-action: pan-y; }
+.weekgrid, .monthgrid { cursor: grab; user-select: none; -webkit-user-select: none; } .weekgrid.dragging, .monthgrid.dragging { cursor: grabbing; }
