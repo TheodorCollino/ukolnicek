@@ -78,3 +78,9 @@ it('úkol z Hledání v poště: seznam „Z pošty“, režim podle pole rezim,
   a.done = true; a.doneAt = '2026-11-29T12:00:00.000Z'
   expect(JSON.parse(buildDoneFile(db, 'mailsearch')).hotovo).toEqual([{ id: 'm1', hotovo_v: '2026-11-29T12:00:00.000Z' }])
 })
+
+it('úkol ze stránky Hledání v poště (aplikace hledani-v-poste) jde do „Z pošty“ jako společný', () => {
+  const db = emptyDB()
+  importFeed(db, JSON.stringify({ aplikace: 'hledani-v-poste', ukoly: [{ id: 'mx', zakazka_id: 'posta', zakazka_nazev: 'Z pošty', nazev: 'Zaplatit fakturu', termin: '' }] }), 'ukoly-hledani-v-poste-2026-11-29-mx.json')
+  expect(db.lists.find(l => l.name === 'Z pošty')!.mode).toBe('both')
+})

@@ -3,7 +3,7 @@ import { DB, List, Mode, Task, INBOX_ID, MODE_ACCENT, MODE_DOT, MODE_LABEL, PRIO
 import { actions, getPref, setPref, useDB, mutate } from './store'
 import { parseQuickAdd } from './parser'
 import { Section, dayTitle, dueLabel, listSections, sortTasks, todaySections, visibleTasks, weekSections } from './views'
-import { buildDoneFile, feedApps, importFeed, importTickTick } from './importers'
+import { buildDoneFile, feedApps, importFeed, importTickTick, isMailApp } from './importers'
 import { DriveSync, connectDrive, startAutoSync } from './drive'
 import { GOOGLE_CLIENT_ID, MAILSEARCH_URL } from './config'
 import { MAIL_LIST_ID } from './gmail'
@@ -471,7 +471,7 @@ function TaskDetail({ task, db, onClose }: { task: Task; db: DB; onClose: () => 
         <textarea className="card notes" rows={5} value={task.notes} onChange={e => actions.updateTask(task.id, { notes: e.target.value })} placeholder="Poznámka" />
 
         {task.link && <a className="linkbtn" href={task.link} target="_blank" rel="noreferrer">Otevřít v aplikaci zdroje ↗</a>}
-        {(task.listId === MAIL_LIST_ID || /mail/i.test(task.origin ?? '')) && <a className="linkbtn" href={MAILSEARCH_URL + '#q=' + encodeURIComponent(task.title)} target="_blank" rel="noreferrer">Dohledat v Hledání v poště ↗</a>}
+        {(task.listId === MAIL_LIST_ID || isMailApp(task.origin ?? '')) && <a className="linkbtn" href={MAILSEARCH_URL + '#q=' + encodeURIComponent(task.title)} target="_blank" rel="noreferrer">Dohledat v Hledání v poště ↗</a>}
         <button className="danger" onClick={() => { actions.deleteTask(task.id); onClose() }}>Smazat úkol</button>
       </div>
     </div>

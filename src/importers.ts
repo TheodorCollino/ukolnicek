@@ -151,7 +151,7 @@ export interface FeedTask {
 }
 
 const REZIM: Record<string, Mode> = { osobni: 'personal', pracovni: 'work', oboje: 'both' }
-const isMailApp = (app: string) => /mail|posta|pošt/i.test(app)
+export const isMailApp = (app: string) => /mail|post[aey]|pošt|hledani-v-/i.test(app)
 
 export function importFeed(db: DB, json: string, fileName = ''): ImportResult & { app: string } {
   let data: FeedFile
@@ -169,7 +169,7 @@ export function importFeed(db: DB, json: string, fileName = ''): ImportResult & 
     const listName = f.zakazka_nazev?.trim() || f.seznam?.trim() || feedFallbackListName(app)
     const listExt = `feed:${app}:${f.zakazka_id || (f.seznam?.trim() ? 'seznam:' + f.seznam.trim() : '_ostatni')}`
     const taskMode = REZIM[String(f.rezim ?? '').toLowerCase()]
-    const list = ensureList(db, listName, 'feed', res, listExt, f.zakazka_id ? 'work' : isMailApp(app) ? 'both' : (taskMode ?? 'work'))
+    const list = ensureList(db, listName, 'feed', res, listExt, isMailApp(app) ? 'both' : f.zakazka_id ? 'work' : (taskMode ?? 'work'))
     const termin = f.termin ? String(f.termin) : ''
     const hasTime = /T\d{2}:\d{2}/.test(termin)
     const due = termin ? (hasTime ? normalizeDate(termin) : localDateIso(termin)) : undefined
