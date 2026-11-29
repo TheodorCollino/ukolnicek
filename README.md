@@ -5,7 +5,7 @@ Osobní aplikace na úkoly pro Mac, iPhone a iPad (webová aplikace v Safari).
 - Režimy **Vše**, **Osobní** a **Pracovní**.
 - Rychlé přidání úkolu textem nebo hlasem, česky rozpozná termín („zítra v 9“, „ve středu“, „do 5. 12.“), prioritu (`!3`) a štítky (`#stavba`).
 - Data se synchronizují přes složku `Ukolnicek` na Google Drive.
-- Úkoly od jiných aplikací, Clauda nebo Gemini se načítají ze souborů `ukoly-<zdroj>.json` ve stejné složce; odškrtnuté úkoly se zapisují do `hotovo-<zdroj>.json`.
+- Úkoly od jiných aplikací, Clauda nebo Gemini se načítají ze souborů `ukoly-<zdroj>.json` ve stejné složce; odškrtnuté úkoly se zapisují do `hotovo-<zdroj>.json`. MATRIX nahrává `ukoly-vdl-kd.json` a `ukoly-work-zakazky.json` každé 2 hodiny jako novou kopii; platí nejnovější, starší kopie Úkolníček přesune do koše.
 - Import zálohy z TickTicku (CSV).
 
 ## Formát `ukoly-<zdroj>.json` (verze 1)
