@@ -86,6 +86,8 @@ export const actions = {
   },
   deleteList(id: string) {
     if (id === INBOX_ID) return
+    const mid = db.lists.find(l => l.id === id)?.mirrorId
+    if (mid) setPref('mirror-trash', [...getPref<string[]>('mirror-trash', []), mid])
     mutate(d => {
       d.lists = d.lists.filter(l => l.id !== id)
       d.tasks = d.tasks.map(t => t.listId === id ? { ...t, listId: INBOX_ID, updatedAt: now() } : t)

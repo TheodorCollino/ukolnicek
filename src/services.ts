@@ -1,9 +1,10 @@
 import { DB, Task } from './model'
 import { Provider, RemoteTask, dateOnlyToIso, isoToDateOnly, syncProvider } from './remote'
-import { getDB, getPref, replaceDB, syncWrite } from './store'
+import { getDB, getPref, replaceDB, setPref, syncWrite } from './store'
 import { googleFetch } from './drive'
 import { msFetch, msConnected } from './microsoft'
 import { syncMail } from './gmail'
+import { MIRROR_PREFIX, MirrorApi, mirrorToGoogle } from './mirror'
 
 /* ---------- Google Tasks (sem zapisuje i Gemini) ---------- */
 
@@ -28,7 +29,7 @@ export const googleTasks: Provider = {
   key: 'gtasks', label: 'Google Tasks',
   async lists() {
     const j = await (await gt('/users/@me/lists?maxResults=100')).json()
-    return (j.items ?? []).map((l: any) => ({ id: l.id, name: l.title }))
+    return (j.items ?? []).filter((l: any) => !String(l.title).startsWith(MIRROR_PREFIX)).map((l: any) => ({ id: l.id, name: l.title }))
   },
   async tasks(listId) {
     const out: RemoteTask[] = []
@@ -48,6 +49,29 @@ export const googleTasks: Provider = {
   },
   async remove(listId, id) { await gt(`/lists/${listId}/tasks/${id}`, { method: 'DELETE' }) },
 }
+
+const json = { 'Content-Type': 'application/json' }
+const mirrorApi: MirrorApi = {
+  async lists() {
+    const out: { id: string; title: string }[] = []
+    let page = ''
+    do {
+      const j = await (await gt(`/users/@me/lists?maxResults=100${page ? '&pageToken=' + page : ''}`)).json()
+      for (const l of j.items ?? []) out.push({ id: l.id, title: l.title })
+      page = j.nextPageToken ?? ''
+    } while (page)
+    return out
+  },
+  async createList(title) { return (await (await gt('/users/@me/lists', { method: 'POST', headers: json, body: JSON.stringify({ title }) })).json()).id },
+  async renameList(id, title) { await gt(`/users/@me/lists/${id}`, { method: 'PATCH', headers: json, body: JSON.stringify({ title }) }) },
+  async deleteList(id) { await gt(`/users/@me/lists/${id}`, { method: 'DELETE' }) },
+  async createTask(listId, body) { return (await (await gt(`/lists/${listId}/tasks`, { method: 'POST', headers: json, body: JSON.stringify(body) })).json()).id },
+  async updateTask(listId, id, body) { await gt(`/lists/${listId}/tasks/${id}`, { method: 'PATCH', headers: json, body: JSON.stringify(body) }) },
+  async deleteTask(listId, id) { await gt(`/lists/${listId}/tasks/${id}`, { method: 'DELETE' }) },
+}
+
+/** Zrcadlo běží jen se sdílenými daty (Google Drive), jinak by zařízení s prázdnými daty zakládalo duplicity. */
+export const mirrorOn = () => getPref('gtasks-connected', false) && getPref('drive-connected', false) && getPref('gtasks-mirror', true)
 
 /* ---------- Microsoft To Do (Outlook.com) ---------- */
 
@@ -125,6 +149,18 @@ export async function syncServices(notes: string[]) {
       if (r.added) notes.push(`${p.label}: ${r.added} nových úkolů`)
     } catch (e) { notes.push((e as Error).message) }
   }
+  await runMirror(notes)
+}
+
+async function runMirror(notes: string[]) {
+  if (!mirrorOn()) return
+  try {
+    const work: DB = structuredClone(getDB())
+    const trash = getPref<string[]>('mirror-trash', [])
+    const n = await mirrorToGoogle(work, mirrorApi, trash)
+    setPref('mirror-trash', [])
+    if (n) syncWrite(() => replaceDB(applySynced(getDB(), work)))
+  } catch (e) { notes.push('Zrcadlo pro Gemini: ' + (e as Error).message) }
 }
 
 /** Převezme výsledek synchronizace, ale nepřepíše, co uživatel mezitím změnil. */
@@ -134,6 +170,7 @@ export function applySynced(live: DB, work: DB): DB {
     for (const y of b) {
       const x = m.get(y.id)
       if (!x || y.updatedAt > x.updatedAt || (y.updatedAt === x.updatedAt)) m.set(y.id, y)
+      else if ((y as any).mirrorId && !(x as any).mirrorId) m.set(y.id, { ...x, mirrorId: (y as any).mirrorId, mirrorList: (y as any).mirrorList, mirroredAt: (y as any).mirroredAt })
     }
     return [...m.values()]
   }

@@ -50,6 +50,12 @@ export function Connections({ onMessage }: { onMessage: (s: string) => void }) {
               : <button className="primary small" onClick={connectGoogle}>Připojit Google Tasks</button>}
           </div>
         )}
+        {gOn && (
+          <label className="checkrow">
+            <input type="checkbox" checked={getPref('gtasks-mirror', true)} onChange={e => { setPref('gtasks-mirror', e.target.checked); force(x => x + 1); if (e.target.checked) after() }} />
+            <span>Zrcadlit všechny úkoly do Google Tasks, aby je našlo Gemini. Seznamy „Úkolníček · …“ jen čti, změny v nich se nevrací.</span>
+          </label>
+        )}
       </section>
 
       <section className="card pad">

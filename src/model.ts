@@ -11,6 +11,8 @@ export interface List {
   externalId?: string
   order: number
   isInbox?: boolean
+  /** id zrcadlového seznamu v Google Tasks (pro Gemini) */
+  mirrorId?: string
   /** vlastní skupina (složka) v postranním panelu */
   group?: string
   updatedAt: string
@@ -44,6 +46,10 @@ export interface Task {
   deleted?: boolean
   /** režim úkolu v seznamu pro oba režimy (Inbox); jinak platí režim seznamu */
   mode?: Mode
+  /** zrcadlo v Google Tasks: id úkolu, id seznamu a updatedAt v době zápisu */
+  mirrorId?: string
+  mirrorList?: string
+  mirroredAt?: string
   /** updatedAt v okamžiku poslední shody se vzdálenou službou (Google Tasks, To Do) */
   syncedAt?: string
 }

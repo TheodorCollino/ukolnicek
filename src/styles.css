@@ -172,3 +172,5 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; font
 .grouptoggle { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; cursor: pointer; }
 .caret { display: inline-block; width: 12px; transition: transform .15s; font-weight: 700; }
 .caret.open { transform: rotate(90deg); }
+.checkrow { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; font-size: 14px; color: var(--muted); }
+.checkrow input { min-height: 0; width: 20px; height: 20px; flex: none; margin-top: 1px; }
