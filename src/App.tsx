@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { DB, List, Mode, Task, INBOX_ID, MODE_ACCENT, MODE_DOT, MODE_LABEL, PRIORITY_COLORS, PRIORITY_LABELS, inMode } from './model'
+import { DB, List, Mode, Task, INBOX_ID, MODE_ACCENT, MODE_DOT, MODE_LABEL, PRIORITY_COLORS, PRIORITY_LABELS, inMode, taskMode } from './model'
 import { actions, getPref, setPref, useDB, mutate } from './store'
 import { parseQuickAdd } from './parser'
 import { Section, dayTitle, dueLabel, listSections, sortTasks, todaySections, visibleTasks, weekSections } from './views'
@@ -18,6 +18,8 @@ export default function App() {
   const [view, setView] = useState<View>({ kind: 'today' })
   const [openId, setOpenId] = useState<string | null>(null)
   const [composer, setComposer] = useState<null | 'text' | 'voice'>(null)
+  const [calView, setCalViewState] = useState<CalView>(() => getPref<CalView>('cal-view', 'week'))
+  const setCalView = (v: CalView) => { setCalViewState(v); setPref('cal-view', v) }
   useEffect(() => {
     const k = (e: KeyboardEvent) => { const el = e.target as HTMLElement; if (e.key === 'n' && !e.metaKey && !e.ctrlKey && !/INPUT|TEXTAREA|SELECT/.test(el.tagName)) { e.preventDefault(); setComposer('text') } }
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
@@ -36,7 +38,7 @@ export default function App() {
   if (view.kind === 'today') sections = todaySections(tasks)
   if (view.kind === 'week') { title = 'Příštích 7 dní'; sub = 'Všechno naplánované, nejdřív nejbližší'; sections = weekSections(tasks) }
   if (view.kind === 'lists') { title = 'Seznamy'; sub = MODE_LABEL[mode] === 'Oba režimy' ? 'Všechny seznamy' : MODE_LABEL[mode] }
-  if (view.kind === 'calendar') { title = 'Kalendář'; sub = 'Události a úkoly na další dva týdny' }
+  if (view.kind === 'calendar') { title = 'Kalendář'; sub = 'Události z Google Kalendáře a úkoly s termínem' }
   if (view.kind === 'settings') { title = 'Nastavení'; sub = 'Import, záloha a synchronizace' }
   if (currentList) { title = currentList.name; sub = `${MODE_LABEL[currentList.mode]} · ${openCount(db, currentList.id)} nedokončených`; sections = listSections(db, currentList.id, mode) }
 
@@ -72,6 +74,7 @@ export default function App() {
           <div className="titlerow">
             <h1>{title}</h1>
             {currentList && <ListMenu list={currentList} db={db} />}
+            {view.kind === 'calendar' && <CalSwitch value={calView} onChange={setCalView} />}
           </div>
           <div className="sub">{sub}</div>
         </header>
@@ -80,7 +83,7 @@ export default function App() {
           {view.kind !== 'settings' && <ConnectBanner />}
           {view.kind === 'lists' && <ListsScreen db={db} lists={listsInMode} mode={mode} onOpen={id => setView({ kind: 'list', id })} />}
           {view.kind === 'settings' && <Settings db={db} />}
-          {view.kind === 'calendar' && <CalendarView db={db} tasks={tasks} mode={mode} onOpen={setOpenId} openId={openId} />}
+          {view.kind === 'calendar' && <CalendarView db={db} tasks={tasks} mode={mode} view={calView} onOpen={setOpenId} openId={openId} />}
           {sections.map(s => (
             <TaskSectionView key={s.id} s={s} db={db} showList={view.kind !== 'list'} showMode={mode === 'both'} onOpen={setOpenId} openId={openId} />
           ))}
@@ -534,57 +537,185 @@ function Settings({ db }: { db: DB }) {
   )
 }
 
-function CalendarView({ db, tasks, mode, onOpen, openId }: { db: DB; tasks: Task[]; mode: Mode; onOpen: (id: string) => void; openId: string | null }) {
+type CalView = 'week' | 'month' | 'gantt'
+const CAL_VIEWS: [CalView, string][] = [['week', 'Týden'], ['month', 'Měsíc'], ['gantt', 'Gantt']]
+
+function CalSwitch({ value, onChange }: { value: CalView; onChange: (v: CalView) => void }) {
+  return (
+    <div className="seg calswitch" role="group" aria-label="Zobrazení kalendáře">
+      {CAL_VIEWS.map(([v, l]) => <button key={v} className={value === v ? 'on' : ''} aria-pressed={value === v} onClick={() => onChange(v)}>{l}</button>)}
+    </div>
+  )
+}
+
+interface CalItem { key: string; title: string; start: Date; end: Date; allDay: boolean; color: string; time?: string; link?: string; task?: Task; sub?: string }
+
+const DAY = 864e5
+const sod = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x }
+const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x }
+const monday = (d: Date) => addDays(sod(d), -((d.getDay() + 6) % 7))
+const sameDay = (a: Date, b: Date) => toDateInput(a) === toDateInput(b)
+const WD = ['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne']
+
+function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks: Task[]; mode: Mode; view: CalView; onOpen: (id: string) => void; openId: string | null }) {
   const [data, setData] = useState<CalData | null>(() => cachedCalendar())
   const [state, setState] = useState('')
+  const [offset, setOffset] = useState(0)
+  const [picked, setPicked] = useState<string>(() => toDateInput(new Date()))
   const [, force] = useState(0)
   const on = getPref('cal-connected', false)
-  const load = () => fetchCalendar().then(d => { setData(d); setState('') }).catch(e => setState('Chyba: ' + e.message))
-  useEffect(() => { if (on) load() }, [on])
+  useEffect(() => setOffset(0), [view])
+
+  // rozsah podle zobrazení
+  const today = sod(new Date())
+  let from: Date, days: number
+  if (view === 'week') { from = addDays(monday(today), offset * 7); days = 7 }
+  else if (view === 'month') { const m = new Date(today.getFullYear(), today.getMonth() + offset, 1); from = monday(m); const last = new Date(m.getFullYear(), m.getMonth() + 1, 0); days = Math.round((addDays(monday(last), 7).getTime() - from.getTime()) / DAY) }
+  else { from = addDays(monday(today), offset * 7); days = 42 }
+  const to = addDays(from, days)
+  const monthRef = new Date(today.getFullYear(), today.getMonth() + offset, 1)
+
+  const load = (f?: Date, t?: Date) => fetchCalendar(f, t).then(d => { setData(d); setState('') }).catch(e => setState('Chyba: ' + e.message))
+  useEffect(() => {
+    if (!on) return
+    const covered = data?.from && data?.to && new Date(data.from) <= from && new Date(data.to) >= to && Date.now() - new Date(data.fetchedAt).getTime() < 10 * 60_000
+    if (!covered) load(addDays(from, -7), addDays(to, 35))
+  }, [on, from.getTime(), to.getTime()])
   const connect = async () => {
     try { await getToken(true, CALENDAR_SCOPE); setPref('cal-connected', true); force(x => x + 1); setState('Načítám…'); await load() }
     catch (e) { setState('Chyba: ' + (e as Error).message) }
   }
+
   const modes = calModes()
-  const evs = (data?.events ?? []).filter(e => inMode(modes[e.calId] ?? 'both', mode))
-  const start = new Date(); start.setHours(0, 0, 0, 0)
-  const days = Array.from({ length: 14 }, (_, i) => { const d = new Date(start); d.setDate(d.getDate() + i); return d })
-  const open = tasks.filter(t => !t.done && t.due)
-  const overdue = open.filter(t => new Date(t.due!) < start)
-  const time = (iso: string) => new Date(iso).toLocaleTimeString('cs-CZ', { hour: 'numeric', minute: '2-digit' })
+  const time = (d: Date) => d.toLocaleTimeString('cs-CZ', { hour: 'numeric', minute: '2-digit' })
+  const listName = (t: Task) => db.lists.find(l => l.id === t.listId)?.name
+  const items: CalItem[] = [
+    ...(data?.events ?? []).filter(e => inMode(modes[e.calId] ?? 'both', mode)).map(e => {
+      const s = new Date(e.start), en = new Date(e.end)
+      return { key: 'e' + e.id, title: e.title, start: s, end: en, allDay: e.allDay, color: MODE_DOT[modes[e.calId] ?? 'both'], time: e.allDay ? undefined : time(s), link: e.link, sub: e.location }
+    }),
+    ...tasks.filter(t => t.due && !t.done).map(t => {
+      const s = new Date(t.due!)
+      const lm = db.lists.find(l => l.id === t.listId)?.mode
+      return { key: 't' + t.id, title: t.title, start: s, end: new Date(s.getTime() + 1), allDay: !t.hasTime, color: MODE_DOT[taskMode(t, lm)], time: t.hasTime ? time(s) : undefined, task: t, sub: listName(t) }
+    }),
+  ]
+  const onDay = (d: Date) => {
+    const a = sod(d), b = addDays(a, 1)
+    return items.filter(x => x.start < b && (x.end > a || (x.task && sameDay(x.start, a))))
+      .sort((x, y) => (x.allDay === y.allDay ? x.start.getTime() - y.start.getTime() : x.allDay ? -1 : 1))
+  }
+  const overdue = tasks.filter(t => !t.done && t.due && new Date(t.due) < today)
+
+  const Chip = ({ x }: { x: CalItem }) => x.task
+    ? <button className={'calchip' + (openId === x.task.id ? ' active' : '')} onClick={() => onOpen(x.task!.id)}><span className="cbox" style={{ borderColor: x.color }} />{x.time && <b>{x.time}</b>}<span className="ellipsis">{x.title}</span></button>
+    : <a className="calchip ev" href={x.link} target="_blank" rel="noreferrer"><span className="evdot" style={{ background: x.color }} />{x.time && <b>{x.time}</b>}<span className="ellipsis">{x.title}</span></a>
+
+  const title = view === 'month'
+    ? cap(monthRef.toLocaleDateString('cs-CZ', { month: 'long', year: 'numeric' }))
+    : `${from.getDate()}. ${from.getMonth() + 1}. – ${addDays(to, -1).getDate()}. ${addDays(to, -1).getMonth() + 1}. ${addDays(to, -1).getFullYear()}`
 
   return (
     <>
       {!on && (
         <section className="card pad">
           <h3>Připojit Google Kalendář</h3>
-          <p className="muted">Kalendář se jen zobrazuje, Úkolníček v něm nic nemění. Ukáže i kalendáře, které v Google Kalendáři odebíráš, třeba ten z Outlooku.</p>
+          <p className="muted">Kalendář se jen zobrazuje, Úkolníček v něm nic nemění. Ukáže i kalendáře, které v Google Kalendáři odebíráš, třeba ten z Outlooku. I bez připojení tu vidíš úkoly s termínem.</p>
           <div className="chips"><button className="primary small" onClick={connect}>Připojit kalendář</button></div>
         </section>
       )}
       {state && <p className="muted" role="status">{state}</p>}
-      {overdue.length > 0 && <TaskSectionView s={{ id: 'overdue', title: 'Zpožděné úkoly', tone: 'red', tasks: sortTasks(overdue) }} db={db} showList showMode={mode === 'both'} onOpen={onOpen} openId={openId} />}
-      {days.map((d, i) => {
-        const de = eventsOnDay(evs, d)
-        const dt = sortTasks(open.filter(t => toDateInput(new Date(t.due!)) === toDateInput(d)))
+
+      <div className="calnav">
+        <button className="navbtn" onClick={() => setOffset(offset - 1)} aria-label="Předchozí">‹</button>
+        <button className="navbtn today" onClick={() => { setOffset(0); setPicked(toDateInput(new Date())) }}>Dnes</button>
+        <button className="navbtn" onClick={() => setOffset(offset + 1)} aria-label="Další">›</button>
+        <span className="caltitle">{title}</span>
+      </div>
+
+      {view === 'week' && <>
+        {offset === 0 && overdue.length > 0 && <TaskSectionView s={{ id: 'overdue', title: 'Zpožděné úkoly', tone: 'red', tasks: sortTasks(overdue) }} db={db} showList showMode={mode === 'both'} onOpen={onOpen} openId={openId} />}
+        <div className="weekgrid">
+          {Array.from({ length: 7 }, (_, i) => addDays(from, i)).map(d => {
+            const its = onDay(d)
+            return (
+              <section key={d.toISOString()} className={'weekday card' + (sameDay(d, today) ? ' istoday' : '')}>
+                <div className="wdhead"><span>{WD[(d.getDay() + 6) % 7]}</span><b>{d.getDate()}. {d.getMonth() + 1}.</b></div>
+                {its.length ? its.map(x => <Chip key={x.key} x={x} />) : <span className="muted small-text">Volno</span>}
+              </section>
+            )
+          })}
+        </div>
+      </>}
+
+      {view === 'month' && <>
+        <div className="monthgrid card">
+          {WD.map(w => <div key={w} className="mhead">{w}</div>)}
+          {Array.from({ length: days }, (_, i) => addDays(from, i)).map(d => {
+            const its = onDay(d)
+            const key = toDateInput(d)
+            return (
+              <button key={key} className={'mcell' + (d.getMonth() !== monthRef.getMonth() ? ' other' : '') + (sameDay(d, today) ? ' istoday' : '') + (picked === key ? ' picked' : '')} onClick={() => setPicked(key)}>
+                <span className="mnum">{d.getDate()}</span>
+                <span className="mitems">{its.slice(0, 3).map(x => <span key={x.key} className="mitem"><i style={{ background: x.color }} /><span className="ellipsis">{x.title}</span></span>)}</span>
+                <span className="mdots">{its.slice(0, 4).map(x => <i key={x.key} style={{ background: x.color }} />)}</span>
+                {its.length > 3 && <span className="mmore">+{its.length - 3}</span>}
+              </button>
+            )
+          })}
+        </div>
+        {(() => {
+          const [y, m, dd] = picked.split('-').map(Number)
+          const d = new Date(y, m - 1, dd)
+          const its = onDay(d)
+          return (
+            <section className="section">
+              <div className="sectitle"><span>{cap(d.toLocaleDateString('cs-CZ', { weekday: 'long', day: 'numeric', month: 'long' }))}</span><span className="muted">{its.length || ''}</span></div>
+              <div className="card daylist">{its.length ? its.map(x => <Chip key={x.key} x={x} />) : <div className="empty">Volno</div>}</div>
+            </section>
+          )
+        })()}
+      </>}
+
+      {view === 'gantt' && (() => {
+        const rows = items.filter(x => x.start < to && (x.end > from || (x.task && x.start >= from)))
+          .sort((a, b) => a.start.getTime() - b.start.getTime())
+        const pos = (d: Date) => Math.max(0, Math.min(100, (d.getTime() - from.getTime()) / (days * DAY) * 100))
+        const todayPos = pos(new Date())
         return (
-          <section className="section" key={i}>
-            <div className="sectitle"><span>{dayTitle(d, i)}</span><span className="muted">{de.length + dt.length || ''}</span></div>
-            {de.length + dt.length === 0 ? <div className="card empty">Volno</div> : (
-              <div className="card">
-                {de.map(e => (
-                  <a key={e.id} className="row event" href={e.link} target="_blank" rel="noreferrer">
-                    <span className="evbar" style={{ background: MODE_DOT[modes[e.calId] ?? 'both'] }} />
-                    <span className="evtime">{e.allDay ? 'celý den' : time(e.start)}</span>
-                    <span className="rowmain"><span className="rowtitle">{e.title}</span>{e.location && <span className="meta">{e.location}</span>}</span>
-                  </a>
-                ))}
-                {dt.map(t => <TaskRow key={t.id} t={t} db={db} showList showMode={mode === 'both'} onOpen={onOpen} active={openId === t.id} />)}
+          <div className="gantt card">
+            <div className="gscroll">
+              <div className="grow-head">
+                <div className="glabel" />
+                <div className="gtrack">
+                  {Array.from({ length: days / 7 }, (_, w) => addDays(from, w * 7)).map(w => (
+                    <span key={w.toISOString()} className="gweek" style={{ left: pos(w) + '%', width: 100 / (days / 7) + '%' }}>{w.getDate()}. {w.getMonth() + 1}.</span>
+                  ))}
+                </div>
               </div>
-            )}
-          </section>
+              {rows.length === 0 && <div className="empty">V tomhle období nic není.</div>}
+              {rows.map(x => {
+                const s = x.task ? sod(x.start) : (x.start < from ? from : x.start)
+                const e = x.task ? addDays(sod(x.start), 1) : (x.end > to ? to : (x.allDay ? x.end : new Date(Math.max(x.end.getTime(), s.getTime() + DAY / 2))))
+                const left = pos(s), width = Math.max(pos(e) - left, 100 / days)
+                return (
+                  <div key={x.key} className="grow">
+                    {x.task
+                      ? <button className="glabel" onClick={() => onOpen(x.task!.id)} title={x.title}><span className="ellipsis">{x.title}</span></button>
+                      : <a className="glabel" href={x.link} target="_blank" rel="noreferrer" title={x.title}><span className="ellipsis">{x.title}</span></a>}
+                    <div className="gtrack">
+                      {Array.from({ length: days / 7 }, (_, w) => <i key={w} className="gline" style={{ left: (w * 100) / (days / 7) + '%' }} />)}
+                      {todayPos > 0 && todayPos < 100 && <i className="gtoday" style={{ left: todayPos + '%' }} />}
+                      <span className={'gbar' + (x.task ? ' task' : '')} style={{ left: left + '%', width: width + '%', background: x.color }} title={x.title} />
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
         )
-      })}
+      })()}
+
       {on && data && (
         <section className="card pad">
           <h3>Kalendáře a režimy</h3>
@@ -597,7 +728,7 @@ function CalendarView({ db, tasks, mode, onOpen, openId }: { db: DB; tasks: Task
             </label>
           ))}
           <p className="muted">Kalendář z Outlook.com: v Outlooku na webu otevři Nastavení → Kalendář → Sdílené kalendáře → Publikovat kalendář a zkopíruj odkaz ICS. V Google Kalendáři na počítači pak zvol Další kalendáře → + → Z adresy URL. Do Úkolníčku se dostane sám.</p>
-          <div className="chips"><button className="small" onClick={() => { setState('Načítám…'); load() }}>Načíst znovu</button></div>
+          <div className="chips"><button className="small" onClick={() => { setState('Načítám…'); load(addDays(from, -7), addDays(to, 35)) }}>Načíst znovu</button></div>
         </section>
       )}
     </>

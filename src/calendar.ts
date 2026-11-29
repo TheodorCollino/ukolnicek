@@ -16,18 +16,20 @@ export interface CalEvent {
   start: string; end: string; allDay: boolean
   location?: string; link?: string; color: string
 }
-export interface CalData { calendars: CalInfo[]; events: CalEvent[]; fetchedAt: string }
+export interface CalData { calendars: CalInfo[]; events: CalEvent[]; fetchedAt: string; from?: string; to?: string }
 
 /** "2026-11-28" → místní půlnoc */
 const localDay = (s: string) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toISOString() }
 
-export async function fetchCalendar(days = 21): Promise<CalData> {
+/** Načte události v rozsahu [from, to). Bez rozsahu: týden zpět až dva měsíce dopředu. */
+export async function fetchCalendar(rangeFrom?: Date, rangeTo?: Date): Promise<CalData> {
   const cl = await (await googleFetch(`${CAL}/users/me/calendarList?maxResults=100`, {}, 'Kalendář')).json()
   const calendars: CalInfo[] = (cl.items ?? [])
     .filter((c: any) => c.selected !== false && !c.hidden)
     .map((c: any) => ({ id: c.id, name: c.summaryOverride || c.summary, color: c.backgroundColor || '#1A73E8' }))
-  const from = new Date(); from.setHours(0, 0, 0, 0)
-  const to = new Date(from); to.setDate(to.getDate() + days)
+  const from = rangeFrom ? new Date(rangeFrom) : new Date(); from.setHours(0, 0, 0, 0)
+  if (!rangeFrom) from.setDate(from.getDate() - 7)
+  const to = rangeTo ? new Date(rangeTo) : new Date(from.getTime() + 70 * 864e5)
   const events: CalEvent[] = []
   for (const c of calendars) {
     try {
@@ -45,7 +47,7 @@ export async function fetchCalendar(days = 21): Promise<CalData> {
       }
     } catch { /* kalendář bez přístupu přeskočit */ }
   }
-  const data = { calendars, events, fetchedAt: new Date().toISOString() }
+  const data = { calendars, events, fetchedAt: new Date().toISOString(), from: from.toISOString(), to: to.toISOString() }
   setPref('cal-cache', data)
   return data
 }
