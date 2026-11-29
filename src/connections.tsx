@@ -73,7 +73,7 @@ export function Connections({ onMessage }: { onMessage: (s: string) => void }) {
       <section className="card pad">
         <h3>Hledání v poště</h3>
         <p className="muted">Z mailu v Hledání v poště uděláš úkol tlačítkem „Do Úkolníčku“. Objeví se tu v seznamu „Z pošty“. Když ho tady odškrtneš, Hledání v poště u mailu ukáže, že je hotový. Výměna jde přes složku Ukolnicek na Google Drive.</p>
-        <div className="chips"><a className="primary small btnlink" href={MAILSEARCH_URL} target="_blank" rel="noreferrer">Otevřít Hledání v poště ↗</a></div>
+        <div className="chips"><a className="primary small btnlink" href={MAILSEARCH_URL} target="hledani-v-poste" rel="noreferrer">Otevřít Hledání v poště ↗</a></div>
       </section>
 
       <section className="card pad">
