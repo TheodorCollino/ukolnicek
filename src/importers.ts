@@ -169,7 +169,9 @@ export function importFeed(db: DB, json: string, fileName = ''): ImportResult & 
     const listName = f.zakazka_nazev?.trim() || f.seznam?.trim() || feedFallbackListName(app)
     const listExt = `feed:${app}:${f.zakazka_id || (f.seznam?.trim() ? 'seznam:' + f.seznam.trim() : '_ostatni')}`
     const taskMode = REZIM[String(f.rezim ?? '').toLowerCase()]
-    const list = ensureList(db, listName, 'feed', res, listExt, isMailApp(app) ? 'both' : f.zakazka_id ? 'work' : (taskMode ?? 'work'))
+    // seznam, který už v Úkolníčku je (např. "Osobní" → "🏡OSOBNÍ"), má přednost před novým
+    const own = !f.zakazka_id && f.seznam?.trim() ? findOwnList(db, f.seznam) : undefined
+    const list = own ?? ensureList(db, listName, 'feed', res, listExt, isMailApp(app) || isAssistantApp(app) ? 'both' : f.zakazka_id ? 'work' : (taskMode ?? 'work'))
     const termin = f.termin ? String(f.termin) : ''
     const hasTime = /T\d{2}:\d{2}/.test(termin)
     const due = termin ? (hasTime ? normalizeDate(termin) : localDateIso(termin)) : undefined
@@ -191,7 +193,11 @@ export function importFeed(db: DB, json: string, fileName = ''): ImportResult & 
     if (t) {
       // Odškrtnutí v Úkolníčku má přednost, dokud ho zdroj nepotvrdí.
       const keepLocalDone = t.done && !remoteDone
-      Object.assign(t, fields)
+      // úprava v Úkolníčku novější než soubor (např. přesun do jiného seznamu) se nepřepíše
+      const stamp = f.zmeneno || data.vygenerovano
+      const localNewer = !!stamp && t.updatedAt > stamp
+      if (!localNewer) Object.assign(t, fields)
+      else if (f.stav === 'smazano') t.deleted = true
       if (remoteDone && !t.done) { t.done = true; t.doneAt = now() }
       if (!keepLocalDone && !remoteDone && t.done && t.doneAt && f.zmeneno && f.zmeneno > t.doneAt) { t.done = false; t.doneAt = undefined }
       t.updatedAt = now()
@@ -218,6 +224,21 @@ export function feedApps(db: DB): string[] {
   const s = new Set<string>()
   for (const t of db.tasks) if (t.externalId?.startsWith('feed:')) s.add(t.externalId.split(':')[1])
   return [...s].sort()
+}
+
+/** Claude, Gemini a jiní asistenti: jeden společný seznam pro oba režimy, režim nese úkol. */
+export const isAssistantApp = (app: string) => /claude|gemini|chat/i.test(app)
+
+const listKey = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '')
+
+/** Vlastní (ne zdrojový) seznam podle názvu, bez ohledu na emoji, velikost písmen a diakritiku. */
+export function findOwnList(db: DB, name: string): List | undefined {
+  const k = listKey(name)
+  if (!k) return undefined
+  if (k === 'inbox') return db.lists.find(l => l.id === INBOX_ID)
+  const cands = db.lists.filter(l => !l.externalId?.startsWith('feed:') && listKey(l.name) === k)
+  // seznamy napojené na Google Tasks / To Do až nakonec (zdrojové úkoly se do služby neposílají)
+  return cands.find(l => l.source !== 'gtasks' && l.source !== 'mstodo') ?? cands[0]
 }
 
 function feedFallbackListName(app: string) {
