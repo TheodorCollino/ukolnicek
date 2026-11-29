@@ -8,6 +8,7 @@ import { buildDoneFile, feedApps, importFeed, importTickTick, isMailApp } from '
 import { DriveSync, connectDrive, startAutoSync } from './drive'
 import { GOOGLE_CLIENT_ID, MAILSEARCH_URL } from './config'
 import { MAIL_LIST_ID } from './gmail'
+import { dedupeEvents, norm } from './dedupe'
 import { CALENDAR_SCOPE, CalData, cachedCalendar, calModes, eventsOnDay, fetchCalendar, setCalMode } from './calendar'
 import { getToken } from './drive'
 import { Connections } from './connections'
@@ -584,7 +585,7 @@ function CalSwitch({ value, onChange }: { value: CalView; onChange: (v: CalView)
   )
 }
 
-interface CalItem { key: string; title: string; start: Date; end: Date; allDay: boolean; color: string; time?: string; link?: string; task?: Task; sub?: string }
+interface CalItem { key: string; calId?: string; title: string; start: Date; end: Date; allDay: boolean; color: string; time?: string; link?: string; task?: Task; sub?: string }
 
 const DAY = 864e5
 const sod = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x }
@@ -644,6 +645,10 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
   const [hideDone, setHideDoneState] = useState(() => getPref<boolean>('cal-hide-done', false))
   const setHideDone = (v: boolean) => { setHideDoneState(v); setPref('cal-hide-done', v) }
   const [drag, setDrag] = useState<{ id: string; d: number } | null>(null)
+  const [ganttHiddenCals, setGHC] = useState<string[]>(() => getPref<string[]>('gantt-hidden-cals', []))
+  const setGanttHiddenCals = (v: string[]) => { setGHC(v); setPref('gantt-hidden-cals', v) }
+  const [ganttHiddenEv, setGHE] = useState<string[]>(() => getPref<string[]>('gantt-hidden-events', []))
+  const setGanttHiddenEv = (v: string[]) => { setGHE(v); setPref('gantt-hidden-events', v) }
   const dragMoved = useRef(false)
   useEffect(() => setOffset(0), [view])
 
@@ -671,9 +676,9 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
   const time = (d: Date) => d.toLocaleTimeString('cs-CZ', { hour: 'numeric', minute: '2-digit' })
   const listName = (t: Task) => db.lists.find(l => l.id === t.listId)?.name
   const items: CalItem[] = [
-    ...(data?.events ?? []).filter(e => inMode(modes[e.calId] ?? 'both', mode)).map(e => {
+    ...dedupeEvents((data?.events ?? []).filter(e => inMode(modes[e.calId] ?? 'both', mode))).map(e => {
       const s = new Date(e.start), en = new Date(e.end)
-      return { key: 'e' + e.id, title: e.title, start: s, end: en, allDay: e.allDay, color: MODE_DOT[modes[e.calId] ?? 'both'], time: e.allDay ? undefined : time(s), link: e.link, sub: e.location }
+      return { key: 'e' + e.id, calId: e.calId, title: e.title, start: s, end: en, allDay: e.allDay, color: MODE_DOT[modes[e.calId] ?? 'both'], time: e.allDay ? undefined : time(s), link: e.link, sub: e.location }
     }),
     ...tasks.filter(t => t.due && !t.parentId && !(hideDone && t.done)).map(t => {
       const s = new Date(t.due!)
@@ -784,8 +789,10 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
       </>}
 
       {view === 'gantt' && (() => {
-        const rows = items.filter(x => x.start < to && (x.end > from || (x.task && x.start >= from)))
-          .sort((a, b) => a.start.getTime() - b.start.getTime())
+        const inRange = items.filter(x => x.start < to && (x.end > from || (x.task && x.start >= from)))
+        const isHidden = (x: CalItem) => !x.task && (ganttHiddenCals.includes(x.calId ?? '') || ganttHiddenEv.includes(norm(x.title)))
+        const rows = inRange.filter(x => !isHidden(x)).sort((a, b) => a.start.getTime() - b.start.getTime())
+        const hiddenCount = inRange.length - rows.length
         const pos = (d: Date) => Math.max(0, Math.min(100, (d.getTime() - from.getTime()) / (days * DAY) * 100))
         const todayPos = pos(new Date())
         return (
@@ -835,7 +842,7 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
                       const lastDay = x.allDay ? addDays(x.end, -1) : x.end
                       const multi = !x.task && !sameDay(x.start, lastDay) && lastDay > x.start
                       return <>{fd(a)}{multi && <> – {fd(lastDay)}</>}{x.time && <b> {x.time}</b>}</>
-                    })()}</div>
+                    })()}{!x.task && <button className="ghide" title="Skrýt v Ganttu (i opakované se stejným názvem)" aria-label={'Skrýt v Ganttu: ' + x.title} onClick={() => setGanttHiddenEv([...ganttHiddenEv, norm(x.title)])}>×</button>}</div>
                     <div className="gtrack">
                       {Array.from({ length: days / 7 }, (_, w) => <i key={w} className="gline" style={{ left: (w * 100) / (days / 7) + '%' }} />)}
                       {todayPos > 0 && todayPos < 100 && <i className="gtoday" style={{ left: todayPos + '%' }} />}
@@ -859,6 +866,13 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
                 )
               })}
             </div>
+            {(hiddenCount > 0 || ganttHiddenEv.length > 0) && (
+              <div className="gfoot muted">
+                {hiddenCount > 0 ? `Skryté události: ${hiddenCount}` : 'Skryté události'}
+                {ganttHiddenEv.length > 0 && <button className="linkbtn" onClick={() => setGanttHiddenEv([])}>Zobrazit jednotlivě skryté</button>}
+                {ganttHiddenCals.length > 0 && <span> · celé kalendáře se nastavují dole v Kalendáře a režimy</span>}
+              </div>
+            )}
           </div>
         )
       })()}
@@ -866,13 +880,14 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
       {on && data && (
         <section className="card pad">
           <h3>Kalendáře a režimy</h3>
-          <p className="muted">U každého kalendáře nastav, ve kterém režimu se má ukazovat.</p>
+          <p className="muted">U každého kalendáře nastav, ve kterém režimu se má ukazovat a jestli se jeho události mají ukazovat v Ganttu.</p>
           {data.calendars.map(c => (
-            <label className="field" key={c.id}><span><span className="dot" style={{ background: MODE_DOT[modes[c.id] ?? 'both'] }} /> {c.name}</span>
+            <div className="field" key={c.id}><span><span className="dot" style={{ background: MODE_DOT[modes[c.id] ?? 'both'] }} /> {c.name}</span>
+              <span className="calopts"><label className="check"><input type="checkbox" checked={!ganttHiddenCals.includes(c.id)} onChange={e => setGanttHiddenCals(e.target.checked ? ganttHiddenCals.filter(x => x !== c.id) : [...ganttHiddenCals, c.id])} /> V Ganttu</label>
               <select value={modes[c.id] ?? 'both'} onChange={e => { setCalMode(c.id, e.target.value as Mode); force(x => x + 1) }}>
                 <option value="both">Oba režimy</option><option value="personal">Osobní</option><option value="work">Pracovní</option>
-              </select>
-            </label>
+              </select></span>
+            </div>
           ))}
           <p className="muted">Kalendář z Outlook.com: v Outlooku na webu otevři Nastavení → Kalendář → Sdílené kalendáře → Publikovat kalendář a zkopíruj odkaz ICS. V Google Kalendáři na počítači pak zvol Další kalendáře → + → Z adresy URL. Do Úkolníčku se dostane sám.</p>
           <div className="chips"><button className="small" onClick={() => { setState('Načítám…'); load(addDays(from, -7), addDays(to, 35)) }}>Načíst znovu</button></div>

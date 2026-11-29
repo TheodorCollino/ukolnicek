@@ -282,3 +282,11 @@ body:has(.gitem.moving){cursor:grabbing;user-select:none}
 .card.pad.folded > h3:first-child::before{transform:none}
 .card.pad.folded > :not(h3:first-child){display:none}
 .card.pad.folded > h3:first-child{margin-bottom:0}
+.gwhen{position:relative}
+.ghide{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:22px;height:22px;border-radius:11px;color:var(--muted);font-size:16px;line-height:1;display:none;align-items:center;justify-content:center;background:var(--surface)}
+.grow:hover .ghide,.ghide:focus-visible{display:inline-flex}
+.ghide:hover{background:var(--soft);color:var(--text)}
+@media (hover:none){.ghide{display:inline-flex}}
+.gfoot{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:10px 12px;font-size:13px;border-top:1px solid var(--line)}
+.calopts{display:inline-flex;align-items:center;gap:12px}
+.calopts .check{display:inline-flex;align-items:center;gap:6px;font-size:14px;white-space:nowrap}

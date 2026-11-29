@@ -3,6 +3,8 @@ import { DB, List, Task } from './model'
 import { getDB, getPref, mutate, replaceDB, setOnChange, setPref, syncWrite } from './store'
 import { buildDoneFile, feedApps, importFeed, importTickTickJson } from './importers'
 import { GOOGLE_CLIENT_ID } from './config'
+import { dedupeTasks } from './dedupe'
+import { cachedCalendar } from './calendar'
 import { pushGoogleTasksNow, servicesConnected, syncServices } from './services'
 
 /*
@@ -187,6 +189,13 @@ async function doSync(): Promise<string> {
 
   // 3) Google Tasks a Outlook (Microsoft To Do)
   await syncServices(notes)
+
+  // 3b) duplicitní úkoly: nechat ten z Googlu (Google Tasks, Google Kalendář)
+  {
+    let removed: string[] = []
+    syncWrite(() => mutate(d => { removed = dedupeTasks(d, cachedCalendar()?.events ?? []) }))
+    if (removed.length) notes.push(`Odstraněné duplicity: ${removed.length} (${removed.slice(0, 3).join(', ')}${removed.length > 3 ? '…' : ''})`)
+  }
 
   // 4) uložit data a soubory hotovo-*
   if (drive) {
