@@ -371,10 +371,11 @@ function Composer(props: { db: DB; mode: Mode; listId: string; defaultToday: boo
 }
 
 function TaskSectionView({ s, db, showList, showMode, onOpen, openId }: { s: Section; db: DB; showList: boolean; showMode: boolean; onOpen: (id: string) => void; openId: string | null }) {
-  // dokončené jsou ve výchozím stavu sbalené, rozbalení si zařízení pamatuje
-  const foldable = s.id === 'done'
-  const [open, setOpen] = useState(() => !foldable || getPref<boolean>('done-open', false))
-  const toggle = () => { setOpen(!open); setPref('done-open', !open) }
+  // každou pojmenovanou sekci jde sbalit; dokončené jsou ve výchozím stavu sbalené, stav si zařízení pamatuje
+  const foldable = !!s.title && s.tasks.length > 0
+  const key = s.id === 'done' ? 'done-open' : 'open-' + s.id
+  const [open, setOpen] = useState(() => getPref<boolean>(key, s.id !== 'done'))
+  const toggle = () => { setOpen(!open); setPref(key, !open) }
   if (foldable) return (
     <section className="section">
       <button className={'sectitle grouptoggle ' + (s.tone ?? '')} onClick={toggle} aria-expanded={open}>
