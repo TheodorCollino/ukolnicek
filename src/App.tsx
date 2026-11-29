@@ -60,6 +60,7 @@ export default function App() {
           <NavItem active={view.kind === 'today'} onClick={() => setView({ kind: 'today' })} icon="sun" label="Dnes" count={todayCount(tasks)} />
           <NavItem active={view.kind === 'week'} onClick={() => setView({ kind: 'week' })} icon="week" label="Příštích 7 dní" />
           <NavItem active={view.kind === 'calendar'} onClick={() => setView({ kind: 'calendar' })} icon="cal" label="Kalendář" />
+          <a className="navitem" href={MAILSEARCH_URL} target="_blank" rel="noreferrer"><span className="navemoji" aria-hidden="true">✉︎</span><span className="grow">Hledání v poště</span><span className="muted">↗</span></a>
         </nav>
         <ListGroups db={db} lists={listsInMode} activeId={currentList?.id} onOpen={id => setView({ kind: 'list', id })} />
         <button className="ghost small" onClick={() => { const l = actions.addList({ mode: mode === 'both' ? 'personal' : mode }); setView({ kind: 'list', id: l.id }) }}>+ Nový seznam</button>
@@ -69,7 +70,7 @@ export default function App() {
 
       <main className="main">
         <header className="top">
-          <div className="topbrand"><span className="logo-collino" role="img" aria-label="collino" />Úkolníček</div>
+          <div className="topbrand"><span className="logo-collino" role="img" aria-label="collino" />Úkolníček<a className="mailswitch" href={MAILSEARCH_URL} target="_blank" rel="noreferrer">✉︎ Pošta</a></div>
           <div className="mobile-only"><ModeSwitch mode={mode} setMode={setMode} /></div>
           {currentList && <button className="back mobile-only" onClick={() => setView({ kind: 'lists' })}>‹ Seznamy</button>}
           <div className="titlerow">
