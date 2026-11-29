@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { DB, List, Mode, Task, INBOX_ID, MODE_ACCENT, MODE_DOT, MODE_LABEL, PRIORITY_COLORS, PRIORITY_LABELS, inMode, taskMode } from './model'
 import { actions, getPref, setPref, useDB, mutate } from './store'
 import { parseQuickAdd } from './parser'
-import { Section, dayTitle, dueLabel, listSections, sortTasks, todaySections, visibleTasks, weekSections } from './views'
+import { Section, dayTitle, dueLabel, listSections, searchSections, sortTasks, todaySections, visibleTasks, weekSections } from './views'
 import { buildDoneFile, feedApps, importFeed, importTickTick, isMailApp } from './importers'
 import { DriveSync, connectDrive, startAutoSync } from './drive'
 import { GOOGLE_CLIENT_ID, MAILSEARCH_URL } from './config'
@@ -12,18 +12,31 @@ import { CALENDAR_SCOPE, CalData, cachedCalendar, calModes, eventsOnDay, fetchCa
 import { getToken } from './drive'
 import { Connections } from './connections'
 
-type View = { kind: 'today' } | { kind: 'week' } | { kind: 'lists' } | { kind: 'list'; id: string } | { kind: 'settings' } | { kind: 'calendar' }
+type View = { kind: 'today' } | { kind: 'week' } | { kind: 'lists' } | { kind: 'list'; id: string } | { kind: 'settings' } | { kind: 'calendar' } | { kind: 'search' }
 
 export default function App() {
   const db = useDB()
   const [mode, setModeState] = useState<Mode>(() => getPref<Mode>('mode', 'both'))
   const [view, setView] = useState<View>({ kind: 'today' })
   const [openId, setOpenId] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const [back, setBack] = useState<View>({ kind: 'today' })
+  const search = (q: string) => {
+    setQuery(q)
+    if (q.trim() && view.kind !== 'search') { setBack(view); setView({ kind: 'search' }) }
+    if (!q.trim() && view.kind === 'search') setView(back)
+  }
+  const go = (v: View) => { setQuery(''); setView(v) }
   const [composer, setComposer] = useState<null | 'text' | 'voice'>(null)
   const [calView, setCalViewState] = useState<CalView>(() => getPref<CalView>('cal-view', 'week'))
   const setCalView = (v: CalView) => { setCalViewState(v); setPref('cal-view', v) }
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { const el = e.target as HTMLElement; if (e.key === 'n' && !e.metaKey && !e.ctrlKey && !/INPUT|TEXTAREA|SELECT/.test(el.tagName)) { e.preventDefault(); setComposer('text') } }
+    const k = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement
+      if ((e.key === 'k' && (e.metaKey || e.ctrlKey)) || (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(el.tagName))) {
+        e.preventDefault(); const box = [...document.querySelectorAll<HTMLInputElement>('input.searchbox')].find(x => x.offsetParent); box?.focus(); box?.select(); return
+      }
+      if (e.key === 'n' && !e.metaKey && !e.ctrlKey && !/INPUT|TEXTAREA|SELECT/.test(el.tagName)) { e.preventDefault(); setComposer('text') } }
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
   }, [])
   const setMode = (m: Mode) => { setModeState(m); setPref('mode', m) }
@@ -42,6 +55,7 @@ export default function App() {
   if (view.kind === 'lists') { title = 'Seznamy'; sub = MODE_LABEL[mode] === 'Oba režimy' ? 'Všechny seznamy' : MODE_LABEL[mode] }
   if (view.kind === 'calendar') { title = 'Kalendář'; sub = 'Události z Google Kalendáře a úkoly s termínem' }
   if (view.kind === 'settings') { title = 'Nastavení'; sub = 'Import, záloha a synchronizace' }
+  if (view.kind === 'search') { title = 'Hledání'; sub = query.trim() ? `„${query.trim()}“ · ${MODE_LABEL[mode] === 'Oba režimy' ? 'všechny úkoly' : MODE_LABEL[mode].toLowerCase() + ' úkoly'}` : ''; sections = searchSections(db, tasks, query) }
   if (currentList) { title = currentList.name; sub = `${MODE_LABEL[currentList.mode]} · ${openCount(db, currentList.id)} nedokončených`; sections = listSections(db, currentList.id, mode) }
 
   const openTask = openId ? db.tasks.find(t => t.id === openId && !t.deleted) : undefined
@@ -57,26 +71,28 @@ export default function App() {
           <button className="mic big" onClick={() => setComposer('voice')} aria-label="Vytvořit úkol hlasem"><Icon name="mic" /></button>
         </div>
         <ModeSwitch mode={mode} setMode={m => { setMode(m); if (currentList && !inMode(currentList.mode, m)) setView({ kind: 'today' }) }} />
+        <SearchBox value={query} onChange={search} />
         <nav className="nav">
-          <NavItem active={view.kind === 'today'} onClick={() => setView({ kind: 'today' })} icon="sun" label="Dnes" count={todayCount(tasks)} />
-          <NavItem active={view.kind === 'week'} onClick={() => setView({ kind: 'week' })} icon="week" label="Příštích 7 dní" />
-          <NavItem active={view.kind === 'calendar'} onClick={() => setView({ kind: 'calendar' })} icon="cal" label="Kalendář" />
+          <NavItem active={view.kind === 'today'} onClick={() => go({ kind: 'today' })} icon="sun" label="Dnes" count={todayCount(tasks)} />
+          <NavItem active={view.kind === 'week'} onClick={() => go({ kind: 'week' })} icon="week" label="Příštích 7 dní" />
+          <NavItem active={view.kind === 'calendar'} onClick={() => go({ kind: 'calendar' })} icon="cal" label="Kalendář" />
         </nav>
         <hr className="navsep" />
-        <ListGroups db={db} lists={listsInMode} activeId={currentList?.id} onOpen={id => setView({ kind: 'list', id })} />
-        <button className="ghost small" onClick={() => { const l = actions.addList({ mode: mode === 'both' ? 'personal' : mode }); setView({ kind: 'list', id: l.id }) }}>+ Nový seznam</button>
+        <ListGroups db={db} lists={listsInMode} activeId={currentList?.id} onOpen={id => go({ kind: 'list', id })} />
+        <button className="ghost small" onClick={() => { const l = actions.addList({ mode: mode === 'both' ? 'personal' : mode }); go({ kind: 'list', id: l.id }) }}>+ Nový seznam</button>
         <div className="spacer" />
         <nav className="nav">
           <a className="navitem" href={MAILSEARCH_URL} target="hledani-v-poste"><span className="navemoji" aria-hidden="true">✉︎</span><span className="grow">Hledání v poště</span><span className="muted">↗</span></a>
         </nav>
-        <NavItem active={view.kind === 'settings'} onClick={() => setView({ kind: 'settings' })} icon="gear" label="Nastavení" />
+        <NavItem active={view.kind === 'settings'} onClick={() => go({ kind: 'settings' })} icon="gear" label="Nastavení" />
       </aside>
 
       <main className="main">
         <header className="top">
           <div className="topbrand"><span className="logo-collino" role="img" aria-label="collino" />Úkolníček<a className="mailswitch" href={MAILSEARCH_URL} target="hledani-v-poste">✉︎ Pošta</a></div>
           <div className="mobile-only"><ModeSwitch mode={mode} setMode={setMode} /></div>
-          {currentList && <button className="back mobile-only" onClick={() => setView({ kind: 'lists' })}>‹ Seznamy</button>}
+          <div className="mobile-only"><SearchBox value={query} onChange={search} /></div>
+          {currentList && <button className="back mobile-only" onClick={() => go({ kind: 'lists' })}>‹ Seznamy</button>}
           <div className="titlerow">
             <h1>{title}</h1>
             {view.kind === 'calendar' && <div id="calnav-slot" className="calnav-slot" />}
@@ -88,7 +104,7 @@ export default function App() {
 
         <div className={'content' + (view.kind === 'calendar' ? ' wide' : '')}>
           {view.kind !== 'settings' && <ConnectBanner />}
-          {view.kind === 'lists' && <ListsScreen db={db} lists={listsInMode} mode={mode} onOpen={id => setView({ kind: 'list', id })} />}
+          {view.kind === 'lists' && <ListsScreen db={db} lists={listsInMode} mode={mode} onOpen={id => go({ kind: 'list', id })} />}
           {view.kind === 'settings' && <Settings db={db} />}
           {view.kind === 'calendar' && <CalendarView db={db} tasks={tasks} mode={mode} view={calView} onOpen={setOpenId} openId={openId} />}
           {sections.map(s => (
@@ -107,17 +123,28 @@ export default function App() {
       {openTask && <TaskDetail task={openTask} db={db} onClose={() => setOpenId(null)} />}
 
       <nav className="tabbar">
-        <Tab active={view.kind === 'today'} onClick={() => setView({ kind: 'today' })} icon="sun" label="Dnes" />
-        <Tab active={view.kind === 'week'} onClick={() => setView({ kind: 'week' })} icon="week" label="7 dní" />
-        <Tab active={view.kind === 'calendar'} onClick={() => setView({ kind: 'calendar' })} icon="cal" label="Kalendář" />
-        <Tab active={view.kind === 'lists' || view.kind === 'list'} onClick={() => setView({ kind: 'lists' })} icon="list" label="Seznamy" />
-        <Tab active={view.kind === 'settings'} onClick={() => setView({ kind: 'settings' })} icon="gear" label="Nastavení" />
+        <Tab active={view.kind === 'today'} onClick={() => go({ kind: 'today' })} icon="sun" label="Dnes" />
+        <Tab active={view.kind === 'week'} onClick={() => go({ kind: 'week' })} icon="week" label="7 dní" />
+        <Tab active={view.kind === 'calendar'} onClick={() => go({ kind: 'calendar' })} icon="cal" label="Kalendář" />
+        <Tab active={view.kind === 'lists' || view.kind === 'list'} onClick={() => go({ kind: 'lists' })} icon="list" label="Seznamy" />
+        <Tab active={view.kind === 'settings'} onClick={() => go({ kind: 'settings' })} icon="gear" label="Nastavení" />
       </nav>
     </div>
   )
 }
 
 /* ---------------- části rozhraní ---------------- */
+
+function SearchBox({ value, onChange }: { value: string; onChange: (q: string) => void }) {
+  return (
+    <label className="search">
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="2" /><path d="m20 20-4-4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+      <input className="searchbox" type="search" placeholder="Hledat úkoly" aria-label="Hledat úkoly" value={value}
+        onChange={e => onChange(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { onChange(''); (e.target as HTMLInputElement).blur() } }} />
+      {value && <button type="button" className="searchclear" aria-label="Zrušit hledání" onClick={() => onChange('')}>×</button>}
+    </label>
+  )
+}
 
 function ModeSwitch({ mode, setMode }: { mode: Mode; setMode: (m: Mode) => void }) {
   const opts: [Mode, string][] = [['both', 'Vše'], ['personal', 'Osobní'], ['work', 'Pracovní']]

@@ -86,3 +86,22 @@ export function dueLabel(t: Task, now = new Date()): { text: string; tone: 'red'
   else text = d.getDate() + '. ' + (d.getMonth() + 1) + '.' + (d.getFullYear() !== now.getFullYear() ? ' ' + d.getFullYear() : '')
   return { text: text + time, tone }
 }
+
+/** bez diakritiky a velikosti písmen, aby „kontrolni den“ našlo „Kontrolní den“ */
+export const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+
+/** Hledání v názvu, poznámce, štítcích, názvu seznamu a v podúkolech. Všechna slova musí sedět. */
+export function searchSections(db: DB, ts: Task[], q: string): Section[] {
+  const words = fold(q).split(/\s+/).filter(Boolean)
+  if (!words.length) return []
+  const listName = new Map(db.lists.map(l => [l.id, l.name]))
+  const subs = new Map<string, string[]>()
+  for (const t of db.tasks) if (t.parentId && !t.deleted) subs.set(t.parentId, [...(subs.get(t.parentId) ?? []), t.title])
+  const hay = (t: Task) => fold([t.title, t.notes, t.tags.map(x => '#' + x).join(' '), listName.get(t.listId) ?? '', t.origin ?? '', ...(subs.get(t.id) ?? [])].join(' '))
+  const hits = ts.filter(t => { const h = hay(t); return words.every(w => h.includes(w)) })
+  const open = sortTasks(hits.filter(t => !t.done))
+  const done = hits.filter(t => t.done).sort((a, b) => (b.doneAt ?? '').localeCompare(a.doneAt ?? ''))
+  const s: Section[] = [{ id: 'found', title: open.length ? 'Nalezeno' : '', tasks: open, empty: done.length ? 'Nic nedokončeného.' : 'Nic nenalezeno.' }]
+  if (done.length) s.push({ id: 'done', title: 'Hotovo', tone: 'muted', tasks: done })
+  return s
+}

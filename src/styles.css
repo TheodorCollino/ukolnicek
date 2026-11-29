@@ -268,3 +268,11 @@ body:has(.gitem.moving){cursor:grabbing;user-select:none}
 .gwhen.moving{color:var(--accent)}
 .rowtitle.untitled{color:var(--muted);font-style:italic}
 .navsep{border:0;border-top:1px solid var(--line);margin:0 4px;width:auto}
+/* hledání */
+.search{display:flex;align-items:center;gap:8px;height:40px;padding:0 10px 0 12px;border-radius:12px;background:var(--surface);border:1px solid var(--line);color:var(--muted)}
+.search:focus-within{border-color:var(--brand)}
+.search .searchbox{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--text);font:inherit;font-size:15px;height:100%;-webkit-appearance:none;appearance:none}
+.search .searchbox::-webkit-search-cancel-button{display:none}
+.searchclear{width:24px;height:24px;border-radius:12px;color:var(--muted);font-size:18px;line-height:1;display:inline-flex;align-items:center;justify-content:center}
+.searchclear:hover{background:var(--soft);color:var(--text)}
+.top .mobile-only .search{margin-top:10px}
