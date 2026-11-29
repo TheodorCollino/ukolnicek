@@ -720,6 +720,24 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
   const wideScreen = useWideScreen()
   const [navSlot, setNavSlot] = useState<HTMLElement | null>(null)
   useEffect(() => { setNavSlot(wideScreen ? document.getElementById('calnav-slot') : null) }, [wideScreen])
+  // úkoly bez termínu (sloupec vpravo na velké obrazovce) a jejich přetažení na den
+  const noDue = sortTasks(tasks.filter(t => !t.due && !t.done && !t.parentId))
+  const setDay = (id: string, d: Date) => actions.updateTask(id, { due: sod(d).toISOString(), hasTime: false })
+  const dropOn = (d: Date) => ({
+    onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes('text/x-ukol')) { e.preventDefault(); (e.currentTarget as HTMLElement).classList.add('dropover') } },
+    onDragLeave: (e: React.DragEvent) => (e.currentTarget as HTMLElement).classList.remove('dropover'),
+    onDrop: (e: React.DragEvent) => { (e.currentTarget as HTMLElement).classList.remove('dropover'); const id = e.dataTransfer.getData('text/x-ukol'); if (id) { e.preventDefault(); setDay(id, d) } },
+  })
+  const dropGantt = {
+    onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes('text/x-ukol')) e.preventDefault() },
+    onDrop: (e: React.DragEvent) => {
+      const id = e.dataTransfer.getData('text/x-ukol'); if (!id) return
+      const tr = (e.currentTarget as HTMLElement).querySelector('.grow-head .gtrack')?.getBoundingClientRect(); if (!tr) return
+      e.preventDefault()
+      const i = Math.floor((e.clientX - tr.left) / (tr.width / days))
+      setDay(id, addDays(from, Math.max(0, Math.min(days - 1, i))))
+    },
+  }
   const calnav = (
     <div className="calnav">
       <button className="navbtn" onClick={() => setOffset(offset - 1)} aria-label="Předchozí">‹</button>
@@ -742,13 +760,16 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
 
       {navSlot ? createPortal(calnav, navSlot) : calnav}
 
+      <div className={wideScreen ? 'calwrap' : undefined}>
+      <div className="calmain">
+
       {view === 'week' && <>
         {offset === 0 && overdue.length > 0 && <TaskSectionView s={{ id: 'overdue', title: 'Zpožděné úkoly', tone: 'red', tasks: sortTasks(overdue) }} db={db} showList showMode={mode === 'both'} onOpen={onOpen} openId={openId} />}
         <div className="weekgrid" {...swipe}>
           {Array.from({ length: 7 }, (_, i) => addDays(from, i)).map(d => {
             const its = onDay(d)
             return (
-              <section key={d.toISOString()} className={'weekday card' + (sameDay(d, today) ? ' istoday' : '')}>
+              <section key={d.toISOString()} className={'weekday card' + (sameDay(d, today) ? ' istoday' : '')} {...dropOn(d)}>
                 <div className="wdhead"><span>{WD[(d.getDay() + 6) % 7]}</span><b>{d.getDate()}. {d.getMonth() + 1}.</b></div>
                 {its.length ? its.map(x => <Chip key={x.key} x={x} />) : <span className="muted small-text">Volno</span>}
               </section>
@@ -764,7 +785,7 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
             const its = onDay(d)
             const key = toDateInput(d)
             return (
-              <button key={key} className={'mcell' + (d.getMonth() !== monthRef.getMonth() ? ' other' : '') + (sameDay(d, today) ? ' istoday' : '') + (picked === key ? ' picked' : '')} onClick={() => setPicked(key)}>
+              <button key={key} className={'mcell' + (d.getMonth() !== monthRef.getMonth() ? ' other' : '') + (sameDay(d, today) ? ' istoday' : '') + (picked === key ? ' picked' : '')} onClick={() => setPicked(key)} {...dropOn(d)}>
                 <span className="mnum">{d.getDate()}</span>
                 <span className="mitems">{its.slice(0, 3).map(x => x.task
                   ? <span key={x.key} className={'mitem task' + (x.task.done ? ' done' : '')}><Box t={x.task} color={x.color} /><span className="ellipsis">{x.title}</span></span>
@@ -796,7 +817,7 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
         const pos = (d: Date) => Math.max(0, Math.min(100, (d.getTime() - from.getTime()) / (days * DAY) * 100))
         const todayPos = pos(new Date())
         return (
-          <div className="gantt card">
+          <div className="gantt card" {...dropGantt}>
             <div className="gscroll">
               <div className="grow-head">
                 <div className="gwhen head">Termín</div>
@@ -876,6 +897,25 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
           </div>
         )
       })()}
+
+      </div>
+      {wideScreen && (
+        <aside className="nodue card" aria-label="Úkoly bez termínu">
+          <div className="nodue-head"><b>Bez termínu</b><span className="muted">{noDue.length}</span></div>
+          <p className="muted small-text">Přetáhni úkol na den v kalendáři.</p>
+          <div className="nodue-list">
+            {noDue.length === 0 && <div className="muted small-text">Všechny úkoly mají termín.</div>}
+            {noDue.map(t => (
+              <div key={t.id} className={'calchip task' + (openId === t.id ? ' active' : '')} draggable
+                onDragStart={e => { e.dataTransfer.setData('text/x-ukol', t.id); e.dataTransfer.effectAllowed = 'move' }}
+                onClick={() => onOpen(t.id)} role="button" tabIndex={0} title="Přetáhni na den">
+                <Box t={t} color={MODE_DOT[taskMode(t, db.lists.find(l => l.id === t.listId)?.mode)]} /><span className="ellipsis">{t.title.trim() || '(bez názvu)'}</span>
+              </div>
+            ))}
+          </div>
+        </aside>
+      )}
+      </div>
 
       {on && data && (
         <section className="card pad">

@@ -290,3 +290,12 @@ body:has(.gitem.moving){cursor:grabbing;user-select:none}
 .gfoot{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:10px 12px;font-size:13px;border-top:1px solid var(--line)}
 .calopts{display:inline-flex;align-items:center;gap:12px}
 .calopts .check{display:inline-flex;align-items:center;gap:6px;font-size:14px;white-space:nowrap}
+/* kalendář na Macu: vpravo úkoly bez termínu */
+.calwrap{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:16px;align-items:start}
+.calmain{min-width:0}
+.nodue{position:sticky;top:16px;padding:12px;max-height:calc(100dvh - 120px);display:flex;flex-direction:column;gap:6px}
+.nodue-head{display:flex;justify-content:space-between;align-items:center}
+.nodue .small-text{margin:0 0 4px}
+.nodue-list{overflow-y:auto;display:flex;flex-direction:column;gap:4px;min-height:0}
+.nodue .calchip{cursor:grab}
+.dropover{outline:2px dashed var(--brand);outline-offset:-2px}
