@@ -23,12 +23,22 @@ const API = 'https://www.googleapis.com/drive/v3'
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3'
 
 /** Sloučí dvě verze dat: u každého úkolu a seznamu vyhrává novější změna. */
+/** Vazby na zrcadlo v Google Tasks se nemění s updatedAt, proto se při slučování nesmí ztratit (jinak vznikají duplicity). */
+function keepMirror<T>(win: T, other: T | undefined): T {
+  const w = win as any, o = other as any
+  if (!o) return win
+  if (!w.mirrorId && o.mirrorId) return { ...w, mirrorId: o.mirrorId, ...(o.mirrorList ? { mirrorList: o.mirrorList, mirroredAt: o.mirroredAt } : {}) }
+  if (w.mirrorId && o.mirrorId === w.mirrorId && (o.mirroredAt ?? '') > (w.mirroredAt ?? '')) return { ...w, mirroredAt: o.mirroredAt }
+  return win
+}
+
 export function mergeDB(a: DB, b: DB): DB {
   const pick = <T extends { id: string; updatedAt: string }>(x: T[], y: T[]) => {
     const m = new Map<string, T>()
     for (const it of [...x, ...y]) {
       const cur = m.get(it.id)
-      if (!cur || it.updatedAt > cur.updatedAt) m.set(it.id, it)
+      if (!cur || it.updatedAt > cur.updatedAt) m.set(it.id, keepMirror(it, cur))
+      else m.set(it.id, keepMirror(cur, it))
     }
     return [...m.values()]
   }

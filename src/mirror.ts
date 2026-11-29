@@ -1,4 +1,4 @@
-import { DB, MODE_LABEL, Task, taskMode } from './model'
+import { DB, List, MODE_LABEL, Task, taskMode } from './model'
 
 /*
  * Zrcadlo do Google Tasks, aby úkoly našlo i Gemini v telefonu.
@@ -44,6 +44,22 @@ export function mirrorBody(t: Task, db: DB) {
   }
 }
 
+/**
+ * Název zrcadlového seznamu pro každý seznam Úkolníčku. Seznamy z jedné jiné aplikace
+ * (např. každá zakázka zvlášť) se slévají do jednoho seznamu, aby v Google Tasks
+ * nevznikal seznam pro každý úkol. Název zakázky zůstává v poznámce úkolu.
+ */
+export function mirrorTitles(lists: List[]): Map<string, string> {
+  const app = (l: List) => l.source === 'feed' ? (l.externalId?.split(':')[1] ?? '') : ''
+  const perApp = new Map<string, number>()
+  for (const l of lists) { const a = app(l); if (a) perApp.set(a, (perApp.get(a) ?? 0) + 1) }
+  return new Map(lists.map(l => {
+    const a = app(l)
+    const name = a && perApp.get(a)! > 1 ? (/zakazk/i.test(a) ? 'Zakázky' : a) : l.name
+    return [l.id, MIRROR_PREFIX + name]
+  }))
+}
+
 const wanted = (t: Task) => !t.parentId && !t.deleted &&
   !(t.done && t.doneAt && Date.now() - new Date(t.doneAt).getTime() > OLD_DONE_DAYS * 864e5)
 
@@ -54,17 +70,34 @@ export async function mirrorToGoogle(db: DB, api: MirrorApi, trash: string[] = [
   // seznamy smazané v Úkolníčku
   for (const id of trash) if (remote.has(id)) { await api.deleteList(id); remote.delete(id); ops++ }
   const lists = db.lists.filter(l => l.source !== 'gtasks')
+  const titles = mirrorTitles(lists)
+  const byTitle = new Map<string, List[]>()
+  for (const l of lists) { const t = titles.get(l.id)!; byTitle.set(t, [...(byTitle.get(t) ?? []), l]) }
+  // existující seznam se stejným názvem se převezme (jiné zařízení ho už mohlo založit)
+  const remoteByTitle = new Map<string, string>()
+  for (const [id, title] of remote) if (!remoteByTitle.has(title)) remoteByTitle.set(title, id)
+  const used = new Set<string>()
 
-  for (const l of lists) {
+  for (const [title, ls] of byTitle) {
     if (ops >= MAX_OPS) break
-    const title = MIRROR_PREFIX + l.name
-    const has = db.tasks.some(t => t.listId === l.id && wanted(t))
-    if (!l.mirrorId || !remote.has(l.mirrorId)) {
-      if (!has) continue
-      l.mirrorId = await api.createList(title); ops++
-      remote.set(l.mirrorId, title)
-      for (const t of db.tasks) if (t.mirrorList && t.mirrorList !== l.mirrorId && t.listId === l.id) { t.mirrorId = undefined; t.mirrorList = undefined }
-    } else if (remote.get(l.mirrorId) !== title) { await api.renameList(l.mirrorId, title); ops++ }
+    const own = ls.map(l => l.mirrorId).filter((m): m is string => !!m && remote.has(m))
+    let id = own.find(m => remote.get(m) === title) ?? remoteByTitle.get(title) ?? own[0]
+    if (!id) {
+      if (!db.tasks.some(t => ls.some(l => l.id === t.listId) && wanted(t))) continue
+      id = await api.createList(title); ops++
+      remote.set(id, title)
+    } else if (remote.get(id) !== title) { await api.renameList(id, title); ops++; remote.set(id, title) }
+    used.add(id)
+    for (const l of ls) if (l.mirrorId !== id) l.mirrorId = id
+  }
+
+  // nadbytečné zrcadlové seznamy (duplicity, staré seznamy pro jednotlivé zakázky) smazat
+  if (ops < MAX_OPS) {
+    for (const [id, title] of [...remote]) {
+      if (!title.startsWith(MIRROR_PREFIX) || used.has(id)) continue
+      await api.deleteList(id); remote.delete(id); ops++
+      if (ops >= MAX_OPS) break
+    }
   }
 
   const listMirror = new Map(lists.filter(l => l.mirrorId && remote.has(l.mirrorId)).map(l => [l.id, l.mirrorId!]))
