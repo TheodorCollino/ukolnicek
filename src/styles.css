@@ -230,3 +230,7 @@ a.btnlink { display: inline-flex; align-items: center; background: var(--btn); c
 a.navitem { color: var(--text); text-decoration: none; }
 .navemoji { width: 18px; text-align: center; font-size: 16px; }
 .mailswitch { margin-left: auto; font-size: 14px; font-weight: 600; color: var(--text); text-decoration: none; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 5px 12px; }
+.content.wide { max-width: none; }
+.calnav-slot { flex: 1; min-width: 0; display: flex; padding-left: 24px; }
+.calnav-slot .calnav { margin: 0; }
+.calnav-slot:empty { display: none; }

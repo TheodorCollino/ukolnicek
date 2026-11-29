@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { DB, List, Mode, Task, INBOX_ID, MODE_ACCENT, MODE_DOT, MODE_LABEL, PRIORITY_COLORS, PRIORITY_LABELS, inMode, taskMode } from './model'
 import { actions, getPref, setPref, useDB, mutate } from './store'
 import { parseQuickAdd } from './parser'
@@ -75,13 +76,14 @@ export default function App() {
           {currentList && <button className="back mobile-only" onClick={() => setView({ kind: 'lists' })}>‹ Seznamy</button>}
           <div className="titlerow">
             <h1>{title}</h1>
+            {view.kind === 'calendar' && <div id="calnav-slot" className="calnav-slot" />}
             {currentList && <ListMenu list={currentList} db={db} />}
             {view.kind === 'calendar' && <CalSwitch value={calView} onChange={setCalView} />}
           </div>
           <div className="sub">{sub}</div>
         </header>
 
-        <div className="content">
+        <div className={'content' + (view.kind === 'calendar' ? ' wide' : '')}>
           {view.kind !== 'settings' && <ConnectBanner />}
           {view.kind === 'lists' && <ListsScreen db={db} lists={listsInMode} mode={mode} onOpen={id => setView({ kind: 'list', id })} />}
           {view.kind === 'settings' && <Settings db={db} />}
@@ -560,6 +562,13 @@ const monday = (d: Date) => addDays(sod(d), -((d.getDay() + 6) % 7))
 const sameDay = (a: Date, b: Date) => toDateInput(a) === toDateInput(b)
 const WD = ['Po', 'Út', 'St', 'Čt', 'Pá', 'So', 'Ne']
 
+function useWideScreen() {
+  const q = '(min-width: 900px)'
+  const [wide, setWide] = useState(() => window.matchMedia(q).matches)
+  useEffect(() => { const m = window.matchMedia(q); const f = () => setWide(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f) }, [])
+  return wide
+}
+
 function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks: Task[]; mode: Mode; view: CalView; onOpen: (id: string) => void; openId: string | null }) {
   const [data, setData] = useState<CalData | null>(() => cachedCalendar())
   const [state, setState] = useState('')
@@ -618,6 +627,17 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
     ? cap(monthRef.toLocaleDateString('cs-CZ', { month: 'long', year: 'numeric' }))
     : `${from.getDate()}. ${from.getMonth() + 1}. – ${addDays(to, -1).getDate()}. ${addDays(to, -1).getMonth() + 1}. ${addDays(to, -1).getFullYear()}`
 
+  const wideScreen = useWideScreen()
+  const [navSlot, setNavSlot] = useState<HTMLElement | null>(null)
+  useEffect(() => { setNavSlot(wideScreen ? document.getElementById('calnav-slot') : null) }, [wideScreen])
+  const calnav = (
+    <div className="calnav">
+      <button className="navbtn" onClick={() => setOffset(offset - 1)} aria-label="Předchozí">‹</button>
+      <button className="navbtn today" onClick={() => { setOffset(0); setPicked(toDateInput(new Date())) }}>Dnes</button>
+      <button className="navbtn" onClick={() => setOffset(offset + 1)} aria-label="Další">›</button>
+      <span className="caltitle">{title}</span>
+    </div>
+  )
   return (
     <>
       {!on && (
@@ -629,12 +649,7 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
       )}
       {state && <p className="muted" role="status">{state}</p>}
 
-      <div className="calnav">
-        <button className="navbtn" onClick={() => setOffset(offset - 1)} aria-label="Předchozí">‹</button>
-        <button className="navbtn today" onClick={() => { setOffset(0); setPicked(toDateInput(new Date())) }}>Dnes</button>
-        <button className="navbtn" onClick={() => setOffset(offset + 1)} aria-label="Další">›</button>
-        <span className="caltitle">{title}</span>
-      </div>
+      {navSlot ? createPortal(calnav, navSlot) : calnav}
 
       {view === 'week' && <>
         {offset === 0 && overdue.length > 0 && <TaskSectionView s={{ id: 'overdue', title: 'Zpožděné úkoly', tone: 'red', tasks: sortTasks(overdue) }} db={db} showList showMode={mode === 'both'} onOpen={onOpen} openId={openId} />}
