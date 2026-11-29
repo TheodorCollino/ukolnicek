@@ -58,3 +58,18 @@ it('zakázky z jedné aplikace slije do jednoho seznamu, převezme seznam podle 
   expect([...z.tasks.values()][0].notes).toContain('Zakázka')
   expect(await mirrorToGoogle(db, api)).toBe(0)
 })
+
+import { dropMirrorCopies } from './mirror'
+it('přejmenovaný zrcadlový seznam načtený z Google Tasks uklidí a úkoly nezdvojí', () => {
+  const db = emptyDB()
+  db.lists.push({ id: 'w', name: 'Zakázka A', color: '', mode: 'work', source: 'feed', order: 1, updatedAt: '', mirrorId: 'M1' })
+  db.lists.push({ id: 'gtasks:M1', name: 'Zakázky', color: '', mode: 'personal', source: 'gtasks', externalId: 'gtasks:M1', order: 2, updatedAt: '' })
+  db.lists.push({ id: 'gtasks:OLD', name: 'TDI', color: '', mode: 'personal', source: 'gtasks', externalId: 'gtasks:OLD', order: 3, updatedAt: '' })
+  db.lists.push({ id: 'gtasks:MY', name: 'Moje', color: '', mode: 'personal', source: 'gtasks', externalId: 'gtasks:MY', order: 4, updatedAt: '' })
+  db.tasks.push(newTask({ title: 'KD', listId: 'w' }), newTask({ title: 'KD', listId: 'gtasks:M1', notes: 'Pracovní · Zakázka A' }))
+  db.tasks.push(newTask({ title: 'a', listId: 'gtasks:OLD', notes: 'Pracovní · TDI' }), newTask({ title: 'b', listId: 'gtasks:OLD', notes: 'x\nOsobní i pracovní · TDI' }))
+  db.tasks.push(newTask({ title: 'Koupit mléko', listId: 'gtasks:MY', notes: 'Pracovní den' }), newTask({ title: 'c', listId: 'gtasks:MY' }))
+  expect(dropMirrorCopies(db).sort()).toEqual(['M1', 'OLD'])
+  expect(db.lists.map(l => l.id)).toEqual(['inbox', 'w', 'gtasks:MY'])
+  expect(db.tasks.filter(t => !t.deleted).map(t => t.title)).toEqual(['KD', 'Koupit mléko', 'c'])
+})

@@ -86,7 +86,10 @@ export async function mirrorToGoogle(db: DB, api: MirrorApi, trash: string[] = [
       if (!db.tasks.some(t => ls.some(l => l.id === t.listId) && wanted(t))) continue
       id = await api.createList(title); ops++
       remote.set(id, title)
-    } else if (remote.get(id) !== title) { await api.renameList(id, title); ops++; remote.set(id, title) }
+    } else if (remote.get(id) !== title && remote.get(id)!.startsWith(MIRROR_PREFIX)) {
+      // přejmenovat jen náš název; když si ho uživatel v Google přejmenoval po svém, nechat
+      await api.renameList(id, title); ops++; remote.set(id, title)
+    }
     used.add(id)
     for (const l of ls) if (l.mirrorId !== id) l.mirrorId = id
   }
@@ -123,4 +126,30 @@ export async function mirrorToGoogle(db: DB, api: MirrorApi, trash: string[] = [
   }
 
   return ops
+}
+
+const MIRROR_INFO = /^(Osobní i pracovní|Osobní|Pracovní)( · |$)/m
+
+/**
+ * Zrcadlový seznam, který se v Google Tasks přejmenoval (bez „Úkolníček · “), by se
+ * synchronizací načetl zpátky jako běžný seznam a všechny úkoly by byly dvakrát.
+ * Takové seznamy se poznají podle id zrcadla nebo podle poznámek, které zrcadlo píše.
+ * Vrací id seznamů v Google Tasks, které se mají dál přeskakovat; v datech je uklidí.
+ */
+export function dropMirrorCopies(db: DB, now = new Date().toISOString()): string[] {
+  const ids = new Set<string>()
+  for (const l of db.lists) if (l.mirrorId) ids.add(l.mirrorId)
+  for (const t of db.tasks) if (t.mirrorList) ids.add(t.mirrorList)
+  const dropped: string[] = []
+  for (const l of [...db.lists]) {
+    if (l.source !== 'gtasks' || !l.externalId) continue
+    const gid = l.externalId.slice('gtasks:'.length)
+    const tasks = db.tasks.filter(t => t.listId === l.id && !t.deleted)
+    const copied = tasks.filter(t => MIRROR_INFO.test(t.notes || '')).length
+    if (!ids.has(gid) && !(tasks.length >= 2 && copied / tasks.length >= 0.6)) continue
+    dropped.push(gid)
+    for (const t of db.tasks) if (t.listId === l.id && !t.deleted) { t.deleted = true; t.updatedAt = now; t.syncedAt = now }
+    db.lists = db.lists.filter(x => x.id !== l.id)
+  }
+  return dropped
 }

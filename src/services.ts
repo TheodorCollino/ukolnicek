@@ -4,7 +4,7 @@ import { getDB, getPref, mutate, replaceDB, setPref, syncWrite } from './store'
 import { googleFetch } from './drive'
 import { msFetch, msConnected } from './microsoft'
 import { syncMail } from './gmail'
-import { MIRROR_PREFIX, MirrorApi, mirrorToGoogle } from './mirror'
+import { MIRROR_PREFIX, MirrorApi, dropMirrorCopies, mirrorToGoogle } from './mirror'
 
 /* ---------- Google Tasks (sem zapisuje i Gemini) ---------- */
 
@@ -29,7 +29,9 @@ export const googleTasks: Provider = {
   key: 'gtasks', label: 'Google Tasks',
   async lists() {
     const j = await (await gt('/users/@me/lists?maxResults=100')).json()
-    return (j.items ?? []).filter((l: any) => !String(l.title).startsWith(MIRROR_PREFIX)).map((l: any) => ({ id: l.id, name: l.title }))
+    // zrcadlové seznamy pro Gemini se zpátky nenačítají, ani když je někdo v Google přejmenuje
+    const skip = new Set([...getPref<string[]>('gtasks-ignore', []), ...getDB().lists.map(l => l.mirrorId).filter(Boolean)])
+    return (j.items ?? []).filter((l: any) => !String(l.title).startsWith(MIRROR_PREFIX) && !skip.has(l.id)).map((l: any) => ({ id: l.id, name: l.title }))
   },
   async tasks(listId) {
     const out: RemoteTask[] = []
@@ -170,7 +172,12 @@ export async function syncServices(notes: string[]) {
     try {
       const work: DB = structuredClone(getDB())
       const r = await syncProvider(work, p, 'personal')
-      syncWrite(() => replaceDB(applySynced(getDB(), work)))
+      const merged = applySynced(getDB(), work)
+      if (p.key === 'gtasks') {
+        const dropped = dropMirrorCopies(merged)
+        if (dropped.length) { setPref('gtasks-ignore', [...new Set([...getPref<string[]>('gtasks-ignore', []), ...dropped])]); r.added = 0 }
+      }
+      syncWrite(() => replaceDB(merged))
       if (r.added) notes.push(`${p.label}: ${r.added} nových úkolů`)
       for (const f of r.failed) notes.push(`${p.label} nepřijal změnu úkolu „${f || 'bez názvu'}“.`)
     } catch (e) { notes.push((e as Error).message) }
