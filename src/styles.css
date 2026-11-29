@@ -185,7 +185,17 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; font
 .calchip { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 6px 8px; border-radius: 8px; background: transparent; border: 0; color: var(--text); text-align: left; font-size: 14px; text-decoration: none; }
 .calchip:hover, .calchip.active { background: var(--soft); }
 .calchip b { font-weight: 600; color: var(--muted); font-size: 13px; flex: 0 0 auto; }
-.cbox { flex: 0 0 auto; width: 14px; height: 14px; border-radius: 4px; border: 2px solid; }
+.cbox { flex: 0 0 auto; width: 16px; height: 16px; border-radius: 4px; border: 2px solid; display: inline-grid; place-items: center; font-size: 11px; font-weight: 800; color: #fff; line-height: 1; cursor: pointer; background: var(--surface); }
+.cbox:hover { box-shadow: 0 0 0 3px var(--soft); }
+.calchip.task { cursor: pointer; }
+.calchip.done .ellipsis, .mitem.done .ellipsis { text-decoration: line-through; color: var(--muted); }
+.calchip.ev { border-left: 3px solid; border-radius: 4px 8px 8px 4px; padding-left: 8px; }
+.calchip.ev b { font-weight: 500; font-size: 12px; }
+.mitem.ev { border-left: 3px solid; border-radius: 3px; padding: 1px 4px; }
+.mitem.ev b { font-weight: 600; color: var(--muted); }
+.mitem .cbox { width: 12px; height: 12px; border-width: 1.5px; font-size: 9px; border-radius: 3px; }
+.mdots i.sq { background: none; border: 1.5px solid; border-radius: 2px; width: 7px; height: 7px; }
+.gbox { position: absolute; top: 9px; z-index: 1; display: flex; }
 .evdot { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; margin: 0 2px; }
 
 .weekgrid { display: grid; grid-template-columns: 1fr; gap: 10px; }
@@ -241,3 +251,4 @@ a.navitem { color: var(--text); text-decoration: none; }
 .calnav-slot:empty { display: none; }
 .weekgrid, .monthgrid { overscroll-behavior-x: contain; touch-action: pan-y; }
 .weekgrid, .monthgrid { cursor: grab; user-select: none; -webkit-user-select: none; } .weekgrid.dragging, .monthgrid.dragging { cursor: grabbing; }
+.gtext.done { text-decoration: line-through; color: var(--muted); }

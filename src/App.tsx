@@ -640,7 +640,7 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
       const s = new Date(e.start), en = new Date(e.end)
       return { key: 'e' + e.id, title: e.title, start: s, end: en, allDay: e.allDay, color: MODE_DOT[modes[e.calId] ?? 'both'], time: e.allDay ? undefined : time(s), link: e.link, sub: e.location }
     }),
-    ...tasks.filter(t => t.due && !t.done).map(t => {
+    ...tasks.filter(t => t.due && !t.parentId).map(t => {
       const s = new Date(t.due!)
       const lm = db.lists.find(l => l.id === t.listId)?.mode
       return { key: 't' + t.id, title: t.title, start: s, end: new Date(s.getTime() + 1), allDay: !t.hasTime, color: MODE_DOT[taskMode(t, lm)], time: t.hasTime ? time(s) : undefined, task: t, sub: listName(t) }
@@ -653,9 +653,15 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
   }
   const overdue = tasks.filter(t => !t.done && t.due && new Date(t.due) < today)
 
+  const Box = ({ t, color }: { t: Task; color: string }) => (
+    <span role="checkbox" aria-checked={t.done} aria-label={t.done ? 'Označit jako nehotové' : 'Označit jako hotové'} tabIndex={0}
+      className={'cbox' + (t.done ? ' on' : '')} style={{ borderColor: color, background: t.done ? color : undefined }}
+      onClick={e => { e.stopPropagation(); e.preventDefault(); actions.toggle(t.id) }}
+      onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); actions.toggle(t.id) } }}>{t.done ? '✓' : ''}</span>
+  )
   const Chip = ({ x }: { x: CalItem }) => x.task
-    ? <button className={'calchip' + (openId === x.task.id ? ' active' : '')} onClick={() => onOpen(x.task!.id)}><span className="cbox" style={{ borderColor: x.color }} />{x.time && <b>{x.time}</b>}<span className="ellipsis">{x.title}</span></button>
-    : <a className="calchip ev" href={x.link} target="_blank" rel="noreferrer"><span className="evdot" style={{ background: x.color }} />{x.time && <b>{x.time}</b>}<span className="ellipsis">{x.title}</span></a>
+    ? <div className={'calchip task' + (openId === x.task.id ? ' active' : '') + (x.task.done ? ' done' : '')} onClick={() => onOpen(x.task!.id)} role="button" tabIndex={0}><Box t={x.task} color={x.color} />{x.time && <b>{x.time}</b>}<span className="ellipsis">{x.title}</span></div>
+    : <a className="calchip ev" href={x.link} target="_blank" rel="noreferrer" style={{ borderLeftColor: x.color }}>{x.time ? <b>{x.time}</b> : <b>celý den</b>}<span className="ellipsis">{x.title}</span></a>
 
   const title = view === 'month'
     ? cap(monthRef.toLocaleDateString('cs-CZ', { month: 'long', year: 'numeric' }))
@@ -719,8 +725,10 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
             return (
               <button key={key} className={'mcell' + (d.getMonth() !== monthRef.getMonth() ? ' other' : '') + (sameDay(d, today) ? ' istoday' : '') + (picked === key ? ' picked' : '')} onClick={() => setPicked(key)}>
                 <span className="mnum">{d.getDate()}</span>
-                <span className="mitems">{its.slice(0, 3).map(x => <span key={x.key} className="mitem"><i style={{ background: x.color }} /><span className="ellipsis">{x.title}</span></span>)}</span>
-                <span className="mdots">{its.slice(0, 4).map(x => <i key={x.key} style={{ background: x.color }} />)}</span>
+                <span className="mitems">{its.slice(0, 3).map(x => x.task
+                  ? <span key={x.key} className={'mitem task' + (x.task.done ? ' done' : '')}><Box t={x.task} color={x.color} /><span className="ellipsis">{x.title}</span></span>
+                  : <span key={x.key} className="mitem ev" style={{ borderLeftColor: x.color, background: `color-mix(in srgb, ${x.color} 14%, transparent)` }}>{x.time && <b>{x.time}</b>}<span className="ellipsis">{x.title}</span></span>)}</span>
+                <span className="mdots">{its.slice(0, 4).map(x => <i key={x.key} className={x.task ? 'sq' : ''} style={x.task ? { borderColor: x.color } : { background: x.color }} />)}</span>
                 {its.length > 3 && <span className="mmore">+{its.length - 3}</span>}
               </button>
             )
@@ -767,8 +775,10 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
                       {(() => {
                         const flip = left + width > 70
                         const style = flip ? { right: (100 - left) + '%' } : { left: (left + width) + '%' }
-                        const bar = <span className={'gbar' + (x.task ? ' task' : '')} style={{ left: left + '%', width: width + '%', background: x.color }} />
-                        const label = <span className={'gtext' + (flip ? ' flip' : '')} style={style}>{x.time && <b>{x.time} </b>}{x.title}</span>
+                        const bar = x.task
+                          ? <span className="gbox" style={{ left: `calc(${left + width / 2}% - 8px)` }}><Box t={x.task} color={x.color} /></span>
+                          : <span className="gbar" style={{ left: left + '%', width: width + '%', background: x.color }} />
+                        const label = <span className={'gtext' + (flip ? ' flip' : '') + (x.task?.done ? ' done' : '')} style={style}>{x.time && <b>{x.time} </b>}{x.title}</span>
                         return x.task
                           ? <button className="gitem" onClick={() => onOpen(x.task!.id)} title={x.title}>{bar}{label}</button>
                           : <a className="gitem" href={x.link} target="_blank" rel="noreferrer" title={x.title}>{bar}{label}</a>
