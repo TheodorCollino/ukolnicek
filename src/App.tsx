@@ -5,7 +5,8 @@ import { parseQuickAdd } from './parser'
 import { Section, dayTitle, dueLabel, listSections, sortTasks, todaySections, visibleTasks, weekSections } from './views'
 import { buildDoneFile, feedApps, importFeed, importTickTick } from './importers'
 import { DriveSync, connectDrive, startAutoSync } from './drive'
-import { GOOGLE_CLIENT_ID, MAILSEARCH_URL, mailSearchUrl } from './config'
+import { GOOGLE_CLIENT_ID, MAILSEARCH_URL } from './config'
+import { MAIL_LIST_ID } from './gmail'
 import { CALENDAR_SCOPE, CalData, cachedCalendar, calModes, eventsOnDay, fetchCalendar, setCalMode } from './calendar'
 import { getToken } from './drive'
 import { Connections } from './connections'
@@ -63,13 +64,12 @@ export default function App() {
         <ListGroups db={db} lists={listsInMode} activeId={currentList?.id} onOpen={id => setView({ kind: 'list', id })} />
         <button className="ghost small" onClick={() => { const l = actions.addList({ mode: mode === 'both' ? 'personal' : mode }); setView({ kind: 'list', id: l.id }) }}>+ Nový seznam</button>
         <div className="spacer" />
-        <a className="appswitch" href={MAILSEARCH_URL} target="_blank" rel="noreferrer">✉︎ Hledání v poště</a>
         <NavItem active={view.kind === 'settings'} onClick={() => setView({ kind: 'settings' })} icon="gear" label="Nastavení" />
       </aside>
 
       <main className="main">
         <header className="top">
-          <div className="topbrand"><span className="logo-collino" role="img" aria-label="collino" />Úkolníček<a className="appswitch" href={MAILSEARCH_URL} target="_blank" rel="noreferrer">✉︎ Pošta</a></div>
+          <div className="topbrand"><span className="logo-collino" role="img" aria-label="collino" />Úkolníček</div>
           <div className="mobile-only"><ModeSwitch mode={mode} setMode={setMode} /></div>
           {currentList && <button className="back mobile-only" onClick={() => setView({ kind: 'lists' })}>‹ Seznamy</button>}
           <div className="titlerow">
@@ -470,8 +470,8 @@ function TaskDetail({ task, db, onClose }: { task: Task; db: DB; onClose: () => 
         <div className="sectitle">Poznámka</div>
         <textarea className="card notes" rows={5} value={task.notes} onChange={e => actions.updateTask(task.id, { notes: e.target.value })} placeholder="Poznámka" />
 
-        {task.link && <a className="linkbtn" href={task.link} target="_blank" rel="noreferrer">{task.origin === 'hledani-v-poste' || task.source === 'gmail' ? 'Otevřít e-mail ↗' : 'Otevřít v aplikaci zdroje ↗'}</a>}
-        <a className="linkbtn" href={mailSearchUrl(task.title)} target="_blank" rel="noreferrer" onClick={() => { try { navigator.clipboard?.writeText(task.title).catch(() => {}) } catch { /* bez schránky */ } }}>Dohledat související maily ↗</a>
+        {task.link && <a className="linkbtn" href={task.link} target="_blank" rel="noreferrer">Otevřít v aplikaci zdroje ↗</a>}
+        {(task.listId === MAIL_LIST_ID || /mail/i.test(task.origin ?? '')) && <a className="linkbtn" href={MAILSEARCH_URL + '#q=' + encodeURIComponent(task.title)} target="_blank" rel="noreferrer">Dohledat v Hledání v poště ↗</a>}
         <button className="danger" onClick={() => { actions.deleteTask(task.id); onClose() }}>Smazat úkol</button>
       </div>
     </div>
