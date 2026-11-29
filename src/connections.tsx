@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { GOOGLE_CLIENT_ID, MS_CLIENT_ID } from './config'
+import { GOOGLE_CLIENT_ID, MAILSEARCH_URL, MS_CLIENT_ID } from './config'
 import { GMAIL_SCOPE, TASKS_SCOPE, getToken, startAutoSync, syncNow } from './drive'
 import { msAccountName, msConnect, msConnected, msDisconnect } from './microsoft'
 import { getPref, setPref } from './store'
@@ -68,6 +68,12 @@ export function Connections({ onMessage }: { onMessage: (s: string) => void }) {
               : <button className="primary small" onClick={connectMail}>Připojit Gmail</button>}
           </div>
         )}
+      </section>
+
+      <section className="card pad">
+        <h3>Hledání v poště</h3>
+        <p className="muted">Z mailu v Hledání v poště uděláš úkol tlačítkem „Do Úkolníčku“. Objeví se tu v seznamu „Z pošty“. Když ho tady odškrtneš, Hledání v poště u mailu ukáže, že je hotový. Výměna jde přes složku Ukolnicek na Google Drive.</p>
+        <div className="chips"><a className="primary small btnlink" href={MAILSEARCH_URL} target="_blank" rel="noreferrer">Otevřít Hledání v poště ↗</a></div>
       </section>
 
       <section className="card pad">

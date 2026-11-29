@@ -63,3 +63,18 @@ it('čistí předmět přeposlaného e-mailu', () => {
   expect(cleanSubject('PŘ: Faktura')).toBe('Faktura')
   expect(cleanSubject('')).toBe('(bez předmětu)')
 })
+
+import { importFeed, buildDoneFile } from './importers'
+it('úkol z Hledání v poště: seznam „Z pošty“, režim podle pole rezim, hotovo zpět', () => {
+  const db = emptyDB()
+  const feed = (id: string, rezim?: string) => JSON.stringify({ aplikace: 'mailsearch', verze_formatu: 1, ukoly: [{ id, nazev: 'Odpovědět Novákovi', termin: '2026-12-02', odkaz: 'https://mail.google.com/x', rezim }] })
+  importFeed(db, feed('m1', 'osobni'), 'ukoly-mailsearch-m1.json')
+  importFeed(db, feed('m2'), 'ukoly-mailsearch-m2.json')
+  const list = db.lists.find(l => l.name === 'Z pošty')!
+  expect(list.mode).toBe('both')
+  const [a, b] = db.tasks.filter(t => t.listId === list.id)
+  expect(a.mode).toBe('personal')
+  expect(b.mode).toBeUndefined()
+  a.done = true; a.doneAt = '2026-11-29T12:00:00.000Z'
+  expect(JSON.parse(buildDoneFile(db, 'mailsearch')).hotovo).toEqual([{ id: 'm1', hotovo_v: '2026-11-29T12:00:00.000Z' }])
+})

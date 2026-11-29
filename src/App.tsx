@@ -5,7 +5,8 @@ import { parseQuickAdd } from './parser'
 import { Section, dayTitle, dueLabel, listSections, sortTasks, todaySections, visibleTasks, weekSections } from './views'
 import { buildDoneFile, feedApps, importFeed, importTickTick } from './importers'
 import { DriveSync, connectDrive, startAutoSync } from './drive'
-import { GOOGLE_CLIENT_ID } from './config'
+import { GOOGLE_CLIENT_ID, MAILSEARCH_URL } from './config'
+import { MAIL_LIST_ID } from './gmail'
 import { CALENDAR_SCOPE, CalData, cachedCalendar, calModes, eventsOnDay, fetchCalendar, setCalMode } from './calendar'
 import { getToken } from './drive'
 import { Connections } from './connections'
@@ -470,6 +471,7 @@ function TaskDetail({ task, db, onClose }: { task: Task; db: DB; onClose: () => 
         <textarea className="card notes" rows={5} value={task.notes} onChange={e => actions.updateTask(task.id, { notes: e.target.value })} placeholder="Poznámka" />
 
         {task.link && <a className="linkbtn" href={task.link} target="_blank" rel="noreferrer">Otevřít v aplikaci zdroje ↗</a>}
+        {(task.listId === MAIL_LIST_ID || /mail/i.test(task.origin ?? '')) && <a className="linkbtn" href={MAILSEARCH_URL + '#q=' + encodeURIComponent(task.title)} target="_blank" rel="noreferrer">Dohledat v Hledání v poště ↗</a>}
         <button className="danger" onClick={() => { actions.deleteTask(task.id); onClose() }}>Smazat úkol</button>
       </div>
     </div>

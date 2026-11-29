@@ -144,7 +144,14 @@ export interface FeedTask {
   zodpovida?: string
   odkaz?: string
   zmeneno?: string
+  /** osobni | pracovni | oboje (výchozí pracovni, u pošty oboje) */
+  rezim?: string
+  /** název seznamu, když úkol nepatří k zakázce */
+  seznam?: string
 }
+
+const REZIM: Record<string, Mode> = { osobni: 'personal', pracovni: 'work', oboje: 'both' }
+const isMailApp = (app: string) => /mail|posta|pošt/i.test(app)
 
 export function importFeed(db: DB, json: string, fileName = ''): ImportResult & { app: string } {
   let data: FeedFile
@@ -159,9 +166,10 @@ export function importFeed(db: DB, json: string, fileName = ''): ImportResult & 
     if (!f || !f.id || !f.nazev) continue
     const ext = `feed:${app}:${f.id}`
     seen.add(ext)
-    const listName = f.zakazka_nazev?.trim() || feedFallbackListName(app)
-    const listExt = `feed:${app}:${f.zakazka_id || '_ostatni'}`
-    const list = ensureList(db, listName, 'feed', res, listExt, 'work')
+    const listName = f.zakazka_nazev?.trim() || f.seznam?.trim() || feedFallbackListName(app)
+    const listExt = `feed:${app}:${f.zakazka_id || (f.seznam?.trim() ? 'seznam:' + f.seznam.trim() : '_ostatni')}`
+    const taskMode = REZIM[String(f.rezim ?? '').toLowerCase()]
+    const list = ensureList(db, listName, 'feed', res, listExt, f.zakazka_id ? 'work' : isMailApp(app) ? 'both' : (taskMode ?? 'work'))
     const termin = f.termin ? String(f.termin) : ''
     const hasTime = /T\d{2}:\d{2}/.test(termin)
     const due = termin ? (hasTime ? normalizeDate(termin) : localDateIso(termin)) : undefined
@@ -176,6 +184,7 @@ export function importFeed(db: DB, json: string, fileName = ''): ImportResult & 
       link: f.odkaz || undefined,
       assignee: f.zodpovida || undefined,
       origin: app,
+      ...(list.mode === 'both' && taskMode ? { mode: taskMode } : {}),
       deleted: f.stav === 'smazano' ? true : undefined,
     }
     const t = byExt.get(ext)
@@ -214,6 +223,7 @@ export function feedApps(db: DB): string[] {
 function feedFallbackListName(app: string) {
   if (/claude/i.test(app)) return 'Od Clauda'
   if (/gemini/i.test(app)) return 'Od Gemini'
+  if (isMailApp(app)) return 'Z pošty'
   return `${app} (ostatní)`
 }
 
