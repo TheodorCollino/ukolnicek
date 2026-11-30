@@ -192,6 +192,7 @@ export function importFeed(db: DB, json: string, fileName = ''): ImportResult & 
     const t = byExt.get(ext)
     if (t) {
       // Odškrtnutí v Úkolníčku má přednost, dokud ho zdroj nepotvrdí.
+      const before = JSON.stringify(t)
       const keepLocalDone = t.done && !remoteDone
       // úprava v Úkolníčku novější než soubor (např. přesun do jiného seznamu) se nepřepíše
       const stamp = f.zmeneno || data.vygenerovano
@@ -200,8 +201,8 @@ export function importFeed(db: DB, json: string, fileName = ''): ImportResult & 
       else if (f.stav === 'smazano') t.deleted = true
       if (remoteDone && !t.done) { t.done = true; t.doneAt = now() }
       if (!keepLocalDone && !remoteDone && t.done && t.doneAt && f.zmeneno && f.zmeneno > t.doneAt) { t.done = false; t.doneAt = undefined }
-      t.updatedAt = now()
-      res.updated++
+      // čas změny posunout jen při skutečné změně, jinak by každý soubor z MATRIXu „změnil“ všechny úkoly
+      if (JSON.stringify(t) !== before) { t.updatedAt = now(); res.updated++ }
     } else {
       if (f.stav === 'smazano') continue
       const nt = newTask({ ...fields, done: remoteDone, doneAt: remoteDone ? now() : undefined, source: 'feed', externalId: ext })
