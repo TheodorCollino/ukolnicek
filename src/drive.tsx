@@ -7,11 +7,12 @@ import { GOOGLE_CLIENT_ID } from './config'
 import { dedupeTasks } from './dedupe'
 import { cachedCalendar } from './calendar'
 import { pushGoogleTasksNow, servicesConnected, syncServices } from './services'
+import { cloudActive } from './cloud'
 
 /*
  * Synchronizace přes Google Drive, bez vlastního serveru.
  * Složka "Ukolnicek" v Mém disku:
- *   ukolnicek-data.json   data aplikace (sdílí Mac, iPhone i iPad)
+ *   ukolnicek-data.json   data aplikace před přechodem na Firebase (s Firebase se už jen čte)
  *   ukoly-<zdroj>.json    úkoly od jiných aplikací, Clauda nebo Gemini (jen čteme)
  *   hotovo-<zdroj>.json   úkoly odškrtnuté v Úkolníčku (jen zapisujeme)
  */
@@ -233,7 +234,8 @@ async function doSync(): Promise<string> {
   if (drive) {
     const db = getDB()
     const data = JSON.stringify(db), dh = contentHash(data)
-    if (!remote || sent[DATA_FILE] !== dh) {
+    // s Firebase jsou data aplikace v cloudu, soubor na Disku zůstává jen jako poslední stav před přechodem
+    if (!cloudActive() && (!remote || sent[DATA_FILE] !== dh)) {
       const mt = await upload(folderId, DATA_FILE, remote?.id, data)
       sent[DATA_FILE] = dh
       if (mt) setPref('data-seen', mt)

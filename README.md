@@ -4,7 +4,8 @@ Osobní aplikace na úkoly pro Mac, iPhone a iPad (webová aplikace v Safari).
 
 - Režimy **Vše**, **Osobní** a **Pracovní**.
 - Rychlé přidání úkolu textem nebo hlasem, česky rozpozná termín („zítra v 9“, „ve středu“, „do 5. 12.“), prioritu (`!3`) a štítky (`#stavba`).
-- Data se synchronizují přes složku `Ukolnicek` na Google Drive.
+- Úkoly a seznamy jsou ve Firebase (projekt `ukolnicek-b8157`, Firestore ve Frankfurtu, tarif Spark), přihlášení přes Google. Každý úkol je samostatný záznam v `users/<uid>/tasks`, seznamy v `users/<uid>/lists`; pravidla databáze pustí ke každé části jen přihlášeného majitele. Firestore drží kopii v zařízení, takže aplikace funguje i offline a změny odešle po připojení.
+- Složka `Ukolnicek` na Google Drive dál slouží k výměně s MATRIXem a dalšími aplikacemi (soubory níže). Starý `ukolnicek-data.json` se při prvním přihlášení do Firebase načte a dál se už nepřepisuje.
 - Úkoly od jiných aplikací, Clauda nebo Gemini se načítají ze souborů `ukoly-<zdroj>.json` ve stejné složce; odškrtnuté úkoly se zapisují do `hotovo-<zdroj>.json`. MATRIX nahrává `ukoly-vdl-kd.json` a `ukoly-work-zakazky.json` každé 2 hodiny jako novou kopii; platí nejnovější, starší kopie Úkolníček přesune do koše.
 - Import zálohy z TickTicku (CSV).
 
@@ -44,3 +45,18 @@ Seznamy ze služeb se objeví jako vlastní skupiny, výchozí režim Osobní (d
 Synchronizace je obousměrná: název, poznámka, termín (jen datum), hotovo a u To Do důležitost.
 Outlook potřebuje registraci aplikace u Microsoftu (osobní účty, SPA redirect na adresu aplikace);
 ID klienta se vloží do `MS_CLIENT_ID` v `src/config.ts`.
+
+## Firebase
+
+Nastavení klienta je v `FIREBASE_CONFIG` v `src/config.ts` (údaje nejsou tajné). Přihlášení používá token z okna Googlu, které už aplikace má kvůli Google Drive (klient z `GOOGLE_CLIENT_ID` je ve Firebase povolený jako „safelisted client ID“); když to nevyjde, další klik otevře přihlašovací okno Firebase. Pravidla databáze:
+
+```
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}
+```

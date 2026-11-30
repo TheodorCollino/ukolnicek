@@ -12,6 +12,7 @@ import { dedupeEvents, norm } from './dedupe'
 import { CALENDAR_SCOPE, CalData, cachedCalendar, calModes, eventsOnDay, fetchCalendar, setCalMode } from './calendar'
 import { getToken } from './drive'
 import { Connections } from './connections'
+import { CloudCard, signInEverywhere, useCloud } from './cloudui'
 
 type View = { kind: 'today' } | { kind: 'week' } | { kind: 'lists' } | { kind: 'list'; id: string } | { kind: 'settings' } | { kind: 'calendar' } | { kind: 'search' }
 
@@ -526,6 +527,7 @@ function Settings({ db }: { db: DB }) {
   const apps = feedApps(db)
   return (
     <div className="stack settings">
+      <CloudCard />
       <DriveSync onMessage={setMsg} />
       <Connections onMessage={setMsg} />
 
@@ -937,19 +939,24 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
   )
 }
 
-/** Ikona na ploše iPhonu má vlastní úložiště oddělené od Safari, proto je potřeba Google Drive připojit i tady. */
+/** Ikona na ploše iPhonu má vlastní úložiště oddělené od Safari, proto je potřeba se přihlásit i tady. */
 function ConnectBanner() {
   const [state, setState] = useState('')
-  if (!GOOGLE_CLIENT_ID || getPref('drive-connected', false)) return null
+  const cloud = useCloud()
+  const needCloud = cloud.configured && !cloud.user && cloud.status === 'off'
+  const needDrive = !!GOOGLE_CLIENT_ID && !getPref('drive-connected', false)
+  if (!needCloud && !needDrive) return null
   const go = async () => {
-    setState('Připojuji…')
-    try { await connectDrive(); setState('') } catch (e) { setState('Nepovedlo se: ' + (e as Error).message) }
+    setState('Přihlašuji…')
+    try { await (needCloud ? signInEverywhere() : connectDrive()); setState('') } catch (e) { setState('Nepovedlo se: ' + (e as Error).message) }
   }
   return (
     <section className="card pad">
       <h3>Načti své úkoly</h3>
-      <p className="muted">Tohle zařízení (nebo ikona na ploše) ještě není připojené ke Google Drive, proto tu nic není. Po připojení se úkoly stáhnou.</p>
-      <div className="chips"><button className="primary small" onClick={go}>Připojit Google Drive</button></div>
+      <p className="muted">{needCloud
+        ? 'Úkolníček teď ukládá úkoly do cloudu, kam vidí jen tvůj účet Google. Přihlas se jednou na každém zařízení (i v ikoně na ploše).'
+        : 'Tohle zařízení (nebo ikona na ploše) ještě není připojené ke Google Drive, proto tu nic není. Po připojení se úkoly stáhnou.'}</p>
+      <div className="chips"><button className="primary small" onClick={go}>{needCloud ? 'Přihlásit přes Google' : 'Připojit Google Drive'}</button></div>
       {state && <p className="muted" role="status">{state}</p>}
     </section>
   )
