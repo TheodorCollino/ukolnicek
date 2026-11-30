@@ -21,6 +21,13 @@ export default function App() {
   const [mode, setModeState] = useState<Mode>(() => getPref<Mode>('mode', 'both'))
   const [view, setView] = useState<View>({ kind: 'today' })
   const [openId, setOpenId] = useState<string | null>(null)
+  // výška horní lišty pro připnuté záhlaví v kalendáři
+  const topRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const el = topRef.current; if (!el) return
+    const ro = new ResizeObserver(() => document.documentElement.style.setProperty('--toph', el.offsetHeight + 'px'))
+    ro.observe(el); return () => ro.disconnect()
+  }, [])
   const [query, setQuery] = useState('')
   const [back, setBack] = useState<View>({ kind: 'today' })
   const search = (q: string) => {
@@ -89,8 +96,8 @@ export default function App() {
         <NavItem active={view.kind === 'settings'} onClick={() => go({ kind: 'settings' })} icon="gear" label="Nastavení" />
       </aside>
 
-      <main className="main">
-        <header className="top">
+      <main className={'main' + (view.kind === 'calendar' ? ' cal' : '')}>
+        <header className="top" ref={topRef}>
           <div className="topbrand"><span className="logo-collino" role="img" aria-label="collino" />Úkolníček<a className="mailswitch" href={MAILSEARCH_URL} target="hledani-v-poste">✉︎ Pošta</a></div>
           <div className="mobile-only"><ModeSwitch mode={mode} setMode={setMode} /></div>
           <div className="mobile-only"><SearchBox value={query} onChange={search} /></div>

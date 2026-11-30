@@ -306,3 +306,11 @@ body:has(.gitem.moving){cursor:grabbing;user-select:none}
 .nodue .calchip .ellipsis{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
 .nodue .calchip .cbox{margin-top:1px;flex:none}
 .nodue .calchip:hover,.nodue .calchip.active{background:var(--soft)}
+/* kalendář na Macu: záhlaví neodjíždí */
+@media (min-width: 900px) {
+  .main.cal .top { position: sticky; top: 0; z-index: 30; background: var(--bg); padding-bottom: 10px; }
+  .main.cal .gantt .gscroll { max-height: calc(100dvh - var(--toph, 120px) - 24px); overflow: auto; }
+  .main.cal .gantt .grow-head { position: sticky; top: 0; z-index: 6; background: var(--surface); }
+  .main.cal .nodue { top: calc(var(--toph, 120px) + 8px); max-height: calc(100dvh - var(--toph, 120px) - 24px); }
+  .main.cal .weekday .wdhead { position: sticky; top: var(--toph, 120px); z-index: 5; background: var(--surface); }
+}
