@@ -30,8 +30,13 @@ function commit() {
   saveTimer = setTimeout(() => {
     try { localStorage.setItem(KEY, JSON.stringify(db)) } catch { /* plné úložiště */ }
     if (notify) onChange?.()
+    saved.forEach(f => f())
   }, 150)
 }
+
+/** Volá se po každém uložení, i po změnách ze synchronizace (cloud si sám pozná, co je nové). */
+const saved = new Set<() => void>()
+export function onSaved(fn: () => void) { saved.add(fn); return () => { saved.delete(fn) } }
 
 /** Volá se po každé uložené změně (synchronizace s Google Drive). */
 let onChange: (() => void) | undefined
