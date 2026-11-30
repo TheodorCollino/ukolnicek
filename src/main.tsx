@@ -35,5 +35,4 @@ async function checkForUpdate() {
   } catch { /* offline */ }
 }
 document.addEventListener('visibilitychange', checkForUpdate)
-setInterval(checkForUpdate, 10 * 60_000)
 checkForUpdate()

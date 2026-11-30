@@ -123,17 +123,38 @@ async function listFolder(folderId: string): Promise<DriveFile[]> {
 
 const download = async (id: string) => (await api(`/files/${id}?alt=media`)).text()
 
-async function upload(folderId: string, name: string, existingId: string | undefined, text: string) {
+/** Nahraje soubor a vrátí jeho nový čas změny na Disku. */
+async function upload(folderId: string, name: string, existingId: string | undefined, text: string): Promise<string> {
   const blob = new Blob([text], { type: 'application/json' })
   if (existingId) {
-    await api(`/files/${existingId}?uploadType=media`, { method: 'PATCH', body: blob, headers: { 'Content-Type': 'application/json' } }, UPLOAD)
-    return
+    const r = await api(`/files/${existingId}?uploadType=media&fields=modifiedTime`, { method: 'PATCH', body: blob, headers: { 'Content-Type': 'application/json' } }, UPLOAD)
+    return (await r.json()).modifiedTime ?? ''
   }
   const meta = { name, parents: [folderId], mimeType: 'application/json' }
   const form = new FormData()
   form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }))
   form.append('file', blob)
-  await api('/files?uploadType=multipart', { method: 'POST', body: form }, UPLOAD)
+  const r = await api('/files?uploadType=multipart&fields=modifiedTime', { method: 'POST', body: form }, UPLOAD)
+  return (await r.json()).modifiedTime ?? ''
+}
+
+/** Krátký otisk obsahu: stejný otisk = není co nahrávat. */
+export function contentHash(text: string): string {
+  let h = 2166136261
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619) }
+  return (h >>> 0).toString(36) + '-' + text.length
+}
+/** Soubor hotovo-* bez času vygenerování, ať se nenahrává jen kvůli němu. */
+export const doneFileKey = (text: string) => contentHash(text.replace(/"vygenerovano":\s*"[^"]*",?/, ''))
+
+async function folderAndFiles(): Promise<{ folderId: string; files: DriveFile[] }> {
+  const cached = getPref<string>('drive-folder', '')
+  if (cached) {
+    try { return { folderId: cached, files: await listFolder(cached) } } catch { /* složka mezitím zmizela */ }
+  }
+  const folderId = await findFolder()
+  setPref('drive-folder', folderId)
+  return { folderId, files: await listFolder(folderId) }
 }
 
 /* ---------- jeden běh synchronizace ---------- */
@@ -149,17 +170,22 @@ async function doSync(): Promise<string> {
   const notes: string[] = []
   const drive = !!GOOGLE_CLIENT_ID && getPref('drive-connected', false)
   let folderId = '', remote: DriveFile | undefined, byName = new Map<string, DriveFile>()
+  // co na Disku leží (otisk obsahu podle názvu souboru), ať se nenahrává beze změny
+  const sent = getPref<Record<string, string>>('drive-sent', {})
 
   if (drive) {
-    folderId = await findFolder()
-    const files = await listFolder(folderId)
+    const ff = await folderAndFiles()
+    folderId = ff.folderId
+    const files = ff.files
     byName = new Map(files.map(f => [f.name, f]))
 
-    // 1) data aplikace: sloučit s Google Drive
+    // 1) data aplikace: sloučit s Google Drive (stahovat jen, když je na Disku jiná verze, než jsme tam dali)
     remote = byName.get(DATA_FILE)
-    if (remote) {
-      const remoteDB = JSON.parse(await download(remote.id)) as DB
-      syncWrite(() => replaceDB(mergeDB(getDB(), remoteDB)))
+    if (remote && remote.modifiedTime !== getPref('data-seen', '')) {
+      const text = await download(remote.id)
+      sent[DATA_FILE] = contentHash(text)
+      syncWrite(() => replaceDB(mergeDB(getDB(), JSON.parse(text) as DB)))
+      setPref('data-seen', remote.modifiedTime)
     }
 
     // 2) úkoly od ostatních zdrojů
@@ -206,11 +232,20 @@ async function doSync(): Promise<string> {
   // 4) uložit data a soubory hotovo-*
   if (drive) {
     const db = getDB()
-    await upload(folderId, DATA_FILE, remote?.id, JSON.stringify(db))
-    for (const app of feedApps(db)) {
-      const name = `hotovo-${app}.json`
-      await upload(folderId, name, byName.get(name)?.id, buildDoneFile(db, app))
+    const data = JSON.stringify(db), dh = contentHash(data)
+    if (!remote || sent[DATA_FILE] !== dh) {
+      const mt = await upload(folderId, DATA_FILE, remote?.id, data)
+      sent[DATA_FILE] = dh
+      if (mt) setPref('data-seen', mt)
     }
+    for (const app of feedApps(db)) {
+      const name = `hotovo-${app}.json`, text = buildDoneFile(db, app), key = doneFileKey(text)
+      const ex = byName.get(name)
+      if (ex && sent[name] === key) continue
+      await upload(folderId, name, ex?.id, text)
+      sent[name] = key
+    }
+    setPref('drive-sent', sent)
   }
   setPref('last-sync', new Date().toISOString())
   return notes.length ? notes.join('\n') : 'Synchronizováno.'
@@ -238,8 +273,9 @@ export function startAutoSync(onStatus: (s: string) => void) {
     // odškrtnutí úkolu z Google Tasks poslat hned, ne až s celou synchronizací
     clearTimeout(q); q = setTimeout(() => { pushGoogleTasksNow().then(n => { if (n.length) onStatus(n.join('\n')) }) }, 700)
   })
+  // Bez pravidelného časovače: synchronizuje se při otevření, při návratu do aplikace
+  // a po každé změně (viz výše). Když se nic neděje, Úkolníček nic neposílá.
   document.addEventListener('visibilitychange', tick)
-  setInterval(tick, 2 * 60_000)
   tick()
 }
 

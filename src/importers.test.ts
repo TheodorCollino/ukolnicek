@@ -122,3 +122,18 @@ it('úkol z chatu: vlastní seznam podle názvu, režim, čas a ochrana místní
   expect(b.listId).toBe(osobni.id)
   expect(JSON.parse(buildDoneFile(db, 'claude')).aplikace).toBe('claude')
 })
+
+test('stejný soubor z MATRIXu podruhé nic nezmění a nepřepíše přesun do jiného seznamu', () => {
+  const db = emptyDB()
+  const feed = JSON.stringify({ aplikace: 'work-zakazky', verze_formatu: 1, vygenerovano: '2026-11-30T05:00:00Z',
+    ukoly: [{ id: 't-1', nazev: 'Úkol', stav: 'otevreno', zmeneno: '2026-11-29T10:00:00Z' }] })
+  importFeed(db, feed, 'ukoly-work-zakazky.json')
+  const t = db.tasks[0]
+  db.lists.push({ ...db.lists[0], id: 'jiny', name: 'Jiný' })
+  t.listId = 'jiny'; t.updatedAt = '2026-11-30T06:00:00Z'
+  const again = JSON.stringify({ ...JSON.parse(feed), vygenerovano: '2026-11-30T07:00:00Z' })
+  const r = importFeed(db, again, 'ukoly-work-zakazky.json')
+  expect(r.updated).toBe(0)
+  expect(t.listId).toBe('jiny')
+  expect(t.updatedAt).toBe('2026-11-30T06:00:00Z')
+})
