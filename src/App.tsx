@@ -5,7 +5,7 @@ import { actions, getPref, setPref, useDB, mutate } from './store'
 import { parseQuickAdd } from './parser'
 import { Section, dayTitle, dueLabel, listSections, searchSections, sortTasks, todaySections, visibleTasks, weekSections } from './views'
 import { buildDoneFile, feedApps, importFeed, importTickTick, isMailApp } from './importers'
-import { DriveSync, connectDrive, startAutoSync } from './drive'
+import { DriveSync, connectDrive, startAutoSync, syncNow } from './drive'
 import { GOOGLE_CLIENT_ID, MAILSEARCH_URL } from './config'
 import { MAIL_LIST_ID } from './gmail'
 import { dedupeEvents, norm } from './dedupe'
@@ -453,6 +453,14 @@ function TaskDetail({ task, db, onClose }: { task: Task; db: DB; onClose: () => 
   }
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => { ref.current?.focus() }, [task.id])
+  // změny se ukládají průběžně; Uložit je potvrdí, hned odešle na Google a zavře detail
+  const [saving, setSaving] = useState(false)
+  const save = async () => {
+    (document.activeElement as HTMLElement | null)?.blur?.()
+    setSaving(true)
+    try { await Promise.race([syncNow(), new Promise(r => setTimeout(r, 6000))]) } catch { /* data jsou uložená v zařízení, odešlou se při další synchronizaci */ }
+    setSaving(false); onClose()
+  }
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
@@ -464,6 +472,7 @@ function TaskDetail({ task, db, onClose }: { task: Task; db: DB; onClose: () => 
         <div className="detailbar">
           <button className="back" onClick={onClose}>‹ Zpět</button>
           {task.origin && <span className="badge">{task.origin}</span>}
+          <button className="primary savebtn" onClick={save} disabled={saving}>{saving ? 'Ukládám…' : 'Uložit'}</button>
         </div>
         <div className="detailtitle">
           <Check done={task.done} priority={task.priority} onClick={() => actions.toggle(task.id)} label={task.title} />
@@ -515,6 +524,7 @@ function TaskDetail({ task, db, onClose }: { task: Task; db: DB; onClose: () => 
 
         {task.link && <a className="linkbtn" href={task.link} target="_blank" rel="noreferrer">Otevřít v aplikaci zdroje ↗</a>}
         {(task.listId === MAIL_LIST_ID || isMailApp(task.origin ?? '')) && <a className="linkbtn" href={MAILSEARCH_URL + '#q=' + encodeURIComponent(task.title)} target="hledani-v-poste">Dohledat v Hledání v poště ↗</a>}
+        <button className="primary savebig" onClick={save} disabled={saving}>{saving ? 'Ukládám…' : 'Uložit'}</button>
         <button className="danger" onClick={() => { actions.deleteTask(task.id); onClose() }}>Smazat úkol</button>
       </div>
     </div>

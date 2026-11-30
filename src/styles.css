@@ -314,3 +314,10 @@ body:has(.gitem.moving){cursor:grabbing;user-select:none}
   .main.cal .nodue { top: calc(var(--toph, 120px) + 8px); max-height: calc(100dvh - var(--toph, 120px) - 24px); }
   .main.cal .weekday .wdhead { position: sticky; top: var(--toph, 120px); z-index: 5; background: var(--surface); }
 }
+
+/* tlačítko Uložit v detailu úkolu */
+.detailbar .savebtn { margin-left: auto; min-height: 34px; padding: 0 18px; }
+.detailbar .badge + .savebtn { margin-left: 10px; }
+.detail .savebig { min-height: 46px; font-size: 16px; margin-top: 6px; }
+.detail button.primary:disabled { opacity: .6; }
+.detailbar .badge { margin-left: auto; }
