@@ -11,8 +11,17 @@ export interface Parsed {
 }
 
 const WEEKDAYS: [string, number][] = [
-  ['pondělí', 1], ['úterý', 2], ['středu', 3], ['středa', 3], ['čtvrtek', 4],
-  ['pátek', 5], ['sobotu', 6], ['sobota', 6], ['neděli', 0], ['neděle', 0],
+  ['pondělí', 1], ['pondělka', 1], ['úterý', 2], ['úterka', 2], ['středu', 3], ['středa', 3], ['středy', 3],
+  ['čtvrtek', 4], ['čtvrtka', 4], ['pátek', 5], ['pátku', 5], ['sobotu', 6], ['sobota', 6], ['soboty', 6],
+  ['neděli', 0], ['neděle', 0],
+]
+
+/** "na dnešek", "do zítřka", "dnes" … předložka se odebere s výrazem */
+const PREP = '(?:(?:na|do|pro|k|ke|od|v|ve)\\s+)?'
+const RELATIVE: [string, number][] = [
+  ['pozítří', 2], ['pozítřka', 2], ['pozítřek', 2],
+  ['zítra', 1], ['zítřek', 1], ['zítřka', 1], ['zejtra', 1],
+  ['dnes', 0], ['dneska', 0], ['dnešek', 0], ['dneška', 0], ['dnešní\\s+den', 0], ['hned', 0],
 ]
 
 // Hranice slova, která funguje i s diakritikou.
@@ -45,25 +54,51 @@ export function parseQuickAdd(input: string, now = new Date()): Parsed {
   if (m) priority = Number(m[1])
 
   // čas
-  m = take(new RegExp(B + '(?:v|ve)\\s+(\\d{1,2})(?:[:.](\\d{2}))?' + E, 'iu'))
+  m = take(new RegExp(B + '(?:v|ve)\\s+(\\d{1,2})(?:[:.](\\d{2}))?(?:\\s?(?:h|hod|hodin))?' + E, 'iu'))
+  if (!m) m = take(new RegExp(B + '(?:na|od|do)\\s+(\\d{1,2})(?::(\\d{2})|\\s?(?:h|hod|hodin))' + E, 'iu'))
   if (!m) m = take(new RegExp(B + '(\\d{1,2}):(\\d{2})' + E, 'u'))
+  if (!m) m = take(new RegExp(B + '(\\d{1,2})\\s?(?:h|hod)' + E, 'u'))
   if (m && Number(m[1]) < 24) { hour = Number(m[1]); minute = Number(m[2] ?? 0) }
+  // části dne, když chybí přesný čas
+  for (const [w, h] of [['ráno', 8], ['dopoledne', 10], ['v\\s+poledne', 12], ['odpoledne', 14], ['večer', 18]] as const) {
+    if (take(new RegExp(B + w + E, 'iu')) && hour === undefined) { hour = h; minute = 0; break }
+  }
 
   // relativní dny
-  for (const [w, off] of [['pozítří', 2], ['zítra', 1], ['dnes', 0], ['dneska', 0]] as const) {
-    if (take(new RegExp(B + w + E, 'iu'))) { day = addDays(today, off); break }
+  for (const [w, off] of RELATIVE) {
+    if (take(new RegExp(B + PREP + w + E, 'iu'))) { day = addDays(today, off); break }
+  }
+
+  // za 3 dny / za týden / za 2 týdny
+  if (!day) {
+    m = take(new RegExp(B + 'za\\s+(\\d+|týden|měsíc)\\s*(dny|dní|den|týdny|týdnů|týden)?' + E, 'iu'))
+    if (m) {
+      const n = /^\d+$/.test(m[1]) ? Number(m[1]) : 1
+      const unit = (m[2] || m[1]).toLowerCase()
+      day = unit.startsWith('měsíc') ? new Date(today.getFullYear(), today.getMonth() + 1, today.getDate())
+        : addDays(today, unit.startsWith('týd') ? n * 7 : n)
+    }
+  }
+
+  // do konce týdne (pátek) / do konce měsíce
+  if (!day && take(new RegExp(B + '(?:do\\s+)?konce\\s+týdne' + E, 'iu'))) {
+    day = addDays(today, (5 - today.getDay() + 7) % 7)
+  }
+  if (!day && take(new RegExp(B + '(?:do\\s+)?konce\\s+měsíce' + E, 'iu'))) {
+    day = new Date(today.getFullYear(), today.getMonth() + 1, 0)
   }
 
   // příští týden = pondělí
-  if (!day && take(new RegExp(B + 'příští\\s+týden' + E, 'iu'))) {
+  if (!day && take(new RegExp(B + PREP + 'příští\\s+týden' + E, 'iu'))) {
     const diff = ((8 - today.getDay()) % 7) || 7
     day = addDays(today, diff)
   }
 
-  // dny v týdnu
+  // dny v týdnu (v pátek, na pátek, do pátku, příští pátek)
   if (!day) {
     for (const [name, wd] of WEEKDAYS) {
-      if (take(new RegExp(B + '(?:(?:v|ve)\\s+)?' + name + E, 'iu'))) {
+      const mm = take(new RegExp(B + PREP + '(?:příští\\s+)?' + name + E, 'iu'))
+      if (mm) {
         const diff = ((wd - today.getDay() + 7) % 7) || 7
         day = addDays(today, diff)
         break

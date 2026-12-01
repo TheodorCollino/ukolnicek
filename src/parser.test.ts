@@ -45,3 +45,28 @@ test('slova uvnitř jiných slov se neberou', () => {
   expect(r.due).toBeUndefined()
   expect(r.title).toBe('Dnesní zápis z porady')
 })
+
+test('na dnešek, do zítřka, předložka zmizí z názvu', () => {
+  const a = parseQuickAdd('ještě pokus o úkol na dnešek', NOW)
+  expect(a.title).toBe('ještě pokus o úkol')
+  expect(ymd(a.due)).toBe('2026-11-28')
+  const b = parseQuickAdd('Poslat nabídku do zítřka', NOW)
+  expect(b.title).toBe('Poslat nabídku')
+  expect(ymd(b.due)).toBe('2026-11-29')
+  expect(parseQuickAdd('Uklidit na dnes', NOW).title).toBe('Uklidit')
+  expect(ymd(parseQuickAdd('Faktury do pátku', NOW).due)).toBe('2026-12-4')
+  expect(ymd(parseQuickAdd('Zavolat na pondělí', NOW).due)).toBe('2026-11-30')
+})
+
+test('části dne, za X dní, konec měsíce, hodiny', () => {
+  const a = parseQuickAdd('Zavolat mámě zítra večer', NOW)
+  expect(a.title).toBe('Zavolat mámě')
+  expect(a.due!.getHours()).toBe(18)
+  expect(ymd(parseQuickAdd('Vrátit nářadí za 3 dny', NOW).due)).toBe('2026-12-1')
+  expect(ymd(parseQuickAdd('Vyúčtování do konce měsíce', NOW).due)).toBe('2026-11-30')
+  const h = parseQuickAdd('Porada zítra na 10h', NOW)
+  expect(h.title).toBe('Porada'); expect(h.due!.getHours()).toBe(10)
+  // čísla v textu nejsou čas
+  const c = parseQuickAdd('Připravit podklady na 3 stavby', NOW)
+  expect(c.due).toBeUndefined(); expect(c.title).toBe('Připravit podklady na 3 stavby')
+})
