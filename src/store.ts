@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { DB, List, Task, emptyDB, now, INBOX_ID } from './model'
 import { newTask } from './importers'
+import { nextOccurrence, spawnRepeats, ymd } from './repeat'
 
 const KEY = 'ukolnicek-db-v1'
 type Listener = () => void
@@ -23,8 +24,10 @@ let saveTimer: ReturnType<typeof setTimeout> | undefined
 
 let quiet = 0
 function commit() {
+  // dokončené opakované úkoly (tady, v Google Tasks i na jiném zařízení) dostanou další výskyt
+  const spawned = spawnRepeats(db) > 0
   db = { ...db, lists: [...db.lists], tasks: [...db.tasks] }
-  const notify = quiet === 0
+  const notify = quiet === 0 || spawned
   listeners.forEach(l => l())
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => {
@@ -55,6 +58,11 @@ export function useDB(): DB {
 /** Změna databáze uvnitř funkce, pak uložení. */
 export function mutate(fn: (d: DB) => void) { fn(db); commit() }
 
+/** úkol s podúkoly smazat / obnovit */
+function setFamily(id: string, deleted: boolean) {
+  mutate(d => { d.tasks = d.tasks.map(x => x.id === id || x.parentId === id ? { ...x, deleted, updatedAt: now() } : x) })
+}
+
 export const actions = {
   addTask(p: Partial<Task>) {
     const t = newTask(p)
@@ -70,7 +78,18 @@ export const actions = {
   toggle(id: string) {
     const t = db.tasks.find(t => t.id === id)
     if (!t) return
-    actions.updateTask(id, { done: !t.done, doneAt: !t.done ? now() : undefined })
+    const wasDone = t.done
+    if (wasDone && t.repeat && !t.parentId) {
+      // vrácení odškrtnutí: nedotčený další výskyt zmizí (nové odškrtnutí ho zase vrátí)
+      const occ = nextOccurrence(t)
+      const next = occ && db.tasks.find(x => x.id === occ.id)
+      if (next && !next.done && !next.deleted && next.title === t.title && next.due && ymd(new Date(next.due)) === ymd(occ.due)) setFamily(next.id, true)
+    }
+    actions.updateTask(id, { done: !wasDone, doneAt: !wasDone ? now() : undefined })
+    if (!wasDone && t.repeat && !t.parentId) {
+      const occ = nextOccurrence(db.tasks.find(x => x.id === id)!)
+      if (occ && db.tasks.find(x => x.id === occ.id)?.deleted) setFamily(occ.id, false)
+    }
   },
   deleteTask(id: string) {
     mutate(d => {

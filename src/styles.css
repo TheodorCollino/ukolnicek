@@ -322,3 +322,18 @@ body:has(.gitem.moving){cursor:grabbing;user-select:none}
 .detail .savebig { min-height: 46px; font-size: 16px; margin-top: 6px; }
 .detail button.primary:disabled { opacity: .6; }
 .detailbar .badge { margin-left: auto; }
+
+/* opakované úkoly */
+.meta .rep { display: inline-flex; align-items: center; color: var(--muted); }
+.chip svg { vertical-align: -2px; margin-right: 4px; }
+.fields .repeatbox { padding: 6px 14px 10px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; background: var(--soft); }
+.repeatbox .rrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.repeatbox .rrow > span:first-child { font-size: 14px; color: var(--muted); }
+.repeatbox input[type=number] { width: 64px; text-align: center; }
+.repeatbox .rrow:first-child { justify-content: flex-start; }
+.repeatbox .rrow:first-child select { flex: 1; max-width: none; }
+.repeatbox .days { justify-content: flex-start; gap: 4px; }
+.repeatbox .days .chip { min-width: 38px; min-height: 34px; }
+.repeatbox select, .repeatbox input { max-width: none; }
+.fields .field.repeatinfo { min-height: 0; padding: 6px 14px 8px; }
+.fields .field.repeatinfo > span { font-size: 13px; }
