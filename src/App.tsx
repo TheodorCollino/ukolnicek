@@ -825,11 +825,11 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
             return (
               <button key={key} className={'mcell' + (d.getMonth() !== monthRef.getMonth() ? ' other' : '') + (sameDay(d, today) ? ' istoday' : '') + (picked === key ? ' picked' : '')} onClick={() => setPicked(key)} {...dropOn(d)}>
                 <span className="mnum">{d.getDate()}</span>
-                <span className="mitems">{its.slice(0, 3).map(x => x.task
+                <span className="mitems">{its.map(x => x.task
                   ? <span key={x.key} className={'mitem task' + (x.task.done ? ' done' : '')}><Box t={x.task} color={x.color} /><span className="ellipsis">{x.title}</span></span>
                   : <span key={x.key} className="mitem ev" style={{ borderLeftColor: x.color, background: `color-mix(in srgb, ${x.color} 14%, transparent)` }}>{x.time && <b>{x.time}</b>}<span className="ellipsis">{x.title}</span></span>)}</span>
                 <span className="mdots">{its.slice(0, 4).map(x => <i key={x.key} className={x.task ? 'sq' : ''} style={x.task ? { borderColor: x.color } : { background: x.color }} />)}</span>
-                {its.length > 3 && <span className="mmore">+{its.length - 3}</span>}
+                {its.length > 4 && <span className="mmore">+{its.length - 4}</span>}
               </button>
             )
           })}
