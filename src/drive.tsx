@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { DB, List, Task } from './model'
+import { DB, List, Note, Task } from './model'
 import { getDB, getPref, mutate, replaceDB, setOnChange, setPref, syncWrite } from './store'
 import { buildDoneFile, feedApps, importFeed, importTickTickJson } from './importers'
 import { splitFeeds } from './feeds'
+import { importNotes } from './notes'
 import { GOOGLE_CLIENT_ID } from './config'
 import { dedupeTasks } from './dedupe'
 import { cachedCalendar } from './calendar'
@@ -15,6 +16,7 @@ import { cloudActive } from './cloud'
  *   ukolnicek-data.json   data aplikace před přechodem na Firebase (s Firebase se už jen čte)
  *   ukoly-<zdroj>.json    úkoly od jiných aplikací, Clauda nebo Gemini (jen čteme)
  *   hotovo-<zdroj>.json   úkoly odškrtnuté v Úkolníčku (jen zapisujeme)
+ *   poznamky-<zdroj>….json poznámky (přepisy z reMarkable od Clauda, jen čteme)
  */
 
 const FOLDER = 'Ukolnicek'
@@ -46,7 +48,7 @@ export function mergeDB(a: DB, b: DB): DB {
     }
     return [...m.values()]
   }
-  return { version: 1, lists: pick<List>(a.lists, b.lists), tasks: pick<Task>(a.tasks, b.tasks) }
+  return { version: 1, lists: pick<List>(a.lists, b.lists), tasks: pick<Task>(a.tasks, b.tasks), notes: pick<Note>(a.notes ?? [], b.notes ?? []) }
 }
 
 /* ---------- přihlášení přes Google Identity Services ---------- */
@@ -204,6 +206,21 @@ async function doSync(): Promise<string> {
         syncWrite(() => mutate(d => { r = importFeed(d, text, f.name) as typeof r }))
         seen[f.name] = f.modifiedTime
         if (r.added) notes.push(`${r.app}: ${r.added} nových úkolů`)
+      } catch (e) { notes.push((e as Error).message) }
+    }
+    // poznámky (přepisy z reMarkable přes Obsidian, zapisuje Claude)
+    const nf = splitFeeds(files, /^poznamky-.*\.json$/i)
+    for (const f of nf.old) {
+      try { await api(`/files/${f.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }) } catch { /* příště znovu */ }
+    }
+    for (const f of nf.keep) {
+      if (seen[f.name] === f.modifiedTime) continue
+      try {
+        const text = await download(f.id)
+        let r = { added: 0, updated: 0, app: '' }
+        syncWrite(() => mutate(d => { r = importNotes(d, text, f.name) }))
+        seen[f.name] = f.modifiedTime
+        if (r.added) notes.push(`Poznámky: ${r.added} nových`)
       } catch (e) { notes.push((e as Error).message) }
     }
     // jednorázový převod z TickTicku (soubor připravil Claude přes konektor)
