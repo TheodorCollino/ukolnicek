@@ -54,10 +54,36 @@ export interface Task {
   syncedAt?: string
 }
 
+export interface Note {
+  id: string
+  title: string
+  /** text v Markdownu */
+  body: string
+  /** den, kdy poznámka vznikla (YYYY-MM-DD) */
+  date?: string
+  mode: Mode
+  tags: string[]
+  source: 'local' | 'feed'
+  /** odkud přepis je (např. "reMarkable") */
+  origin?: string
+  /** soubor poznamky-<app>… na Google Drive */
+  app?: string
+  link?: string
+  /** id úkolů vytažených z poznámky (jako v ukoly-*.json) */
+  taskRefs?: string[]
+  archived?: boolean
+  deleted?: boolean
+  createdAt: string
+  updatedAt: string
+  /** updatedAt v okamžiku posledního načtení ze souboru; jiná hodnota = upraveno v Úkolníčku */
+  syncedAt?: string
+}
+
 export interface DB {
   version: 1
   lists: List[]
   tasks: Task[]
+  notes?: Note[]
 }
 
 export const now = () => new Date().toISOString()
@@ -73,6 +99,7 @@ export function emptyDB(): DB {
     version: 1,
     lists: [{ id: INBOX_ID, name: 'Inbox', color: '#5F6670', mode: 'both', source: 'local', order: -1, isInbox: true, updatedAt: now() }],
     tasks: [],
+    notes: [],
   }
 }
 

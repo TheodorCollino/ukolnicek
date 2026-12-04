@@ -27,6 +27,37 @@ Osobní aplikace na úkoly pro Mac, iPhone a iPad (webová aplikace v Safari).
 }
 ```
 
+## Poznámky a formát `poznamky-<zdroj>.json` (verze 1)
+
+Sekce **Poznámky** (v menu pod Kalendářem) ukazuje přepisy ručně psaných poznámek z reMarkable (přes Obsidian, čistí je Claude) a vlastní poznámky. Text je v Markdownu (nadpisy, odrážky, `- [ ]` zaškrtávátka, **tučně**, `==zvýraznění==`, citace, odkazy; vlastnosti Obsidianu nahoře se skryjí). Archivované poznámky jsou ve sbalitelné sekci Archiv. Hledání prohledává i poznámky. Poznámky se mezi zařízeními synchronizují přes Firebase (`users/<uid>/notes`).
+
+Claude poznámky zapisuje do složky `Ukolnicek` na Google Drive jako soubory `poznamky-<zdroj>….json`, např. `poznamky-claude-2026-12-04.json` (konektor umí soubory jen zakládat, proto jeden soubor na večer). Oprava = nový soubor se stejným `id` a novějším `zmeneno`. Poznámku upravenou v Úkolníčku novější soubor nepřepíše (smazání ve zdroji ale platí). Úkolníček soubory jen čte.
+
+```json
+{
+  "aplikace": "claude",
+  "verze_formatu": 1,
+  "vygenerovano": "2026-12-04T22:00:00+01:00",
+  "poznamky": [
+    {
+      "id": "remarkable-2026-12-04-kd-tesco",
+      "nazev": "Kontrolní den Tesco Praha 9",
+      "datum": "2026-12-04",
+      "text": "## Postup prací\n- betonáž stropu hotová\n- [ ] objednat jeřáb",
+      "zdroj": "reMarkable",
+      "rezim": "osobni | pracovni | oboje",
+      "stitky": ["kd", "tesco"],
+      "odkaz": "obsidian://open?vault=…&file=…",
+      "ukoly": ["id úkolu z ukoly-claude-*.json"],
+      "stav": "aktivni | archiv | smazano",
+      "zmeneno": "2026-12-04T22:00:00+01:00"
+    }
+  ]
+}
+```
+
+`ukoly` je nepovinné: id úkolů, které Claude z poznámky vytáhl do `ukoly-*.json`; v detailu poznámky se zobrazí jako „Úkoly z poznámky“ a jdou rovnou odškrtnout.
+
 ## Vývoj
 
 ```sh
