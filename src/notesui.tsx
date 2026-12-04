@@ -1,7 +1,8 @@
 import { Fragment, ReactNode, useEffect, useState } from 'react'
-import { DB, MODE_DOT, MODE_LABEL, Mode, Note, Task } from './model'
+import { DB, MODE_DOT, MODE_LABEL, Mode, Note, NoteAttachment, Task } from './model'
 import { actions, getPref, setPref } from './store'
-import { Block, Inline, noteSections, noteTasks, parseMarkdown, preview, toggleCheckbox } from './notes'
+import { Block, Inline, attachmentKind, noteSections, noteTasks, parseMarkdown, preview, toggleCheckbox } from './notes'
+import { AttachmentData, loadAttachment } from './drive'
 
 /* ---------------- seznam poznámek ---------------- */
 
@@ -41,6 +42,7 @@ export function NoteRows({ notes, showMode, onOpen }: { notes: Note[]; showMode:
               <span>{dayLabel(n)}</span>
               {showMode && <span><span className="dot sm" style={{ background: MODE_DOT[n.mode] }} /> {MODE_LABEL[n.mode]}</span>}
               {n.origin && <span className="badge">{n.origin}</span>}
+              {!!n.attachments?.length && <span title="Původní stránka">▣ {n.attachments.length === 1 ? 'stránka' : n.attachments.length + (n.attachments.length < 5 ? ' stránky' : ' stránek')}</span>}
               {n.tags.slice(0, 3).map(t => <span key={t}>#{t}</span>)}
             </span>
           </button>
@@ -79,6 +81,16 @@ export function NoteView({ note, db, startEdit, onBack, renderTask }: { note: No
         <button className={edit ? 'primary small' : 'ghost small'} onClick={() => setEdit(!edit)}>{edit ? 'Hotovo' : 'Upravit'}</button>
       </div>
 
+      {note.incoming && (
+        <div className="card pad incoming">
+          <span>Ve zdroji je novější přepis ({new Date(note.incoming.at).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}). Tvoje úpravy v Úkolníčku jsem nepřepsal.</span>
+          <span className="chips">
+            <button className="primary small" onClick={() => up({ title: note.incoming!.title, body: note.incoming!.body, incoming: undefined })}>Převzít novou verzi</button>
+            <button className="small" onClick={() => up({ incoming: undefined })}>Nechat moji</button>
+          </span>
+        </div>
+      )}
+
       {edit ? (
         <>
           <input className="notetitle" value={note.title} placeholder="Název" autoFocus={!note.title} onChange={e => up({ title: e.target.value })} aria-label="Název poznámky" />
@@ -101,9 +113,10 @@ export function NoteView({ note, db, startEdit, onBack, renderTask }: { note: No
             {note.origin && <span className="badge">{note.origin}</span>}
             {note.tags.map(t => <span key={t}>#{t}</span>)}
           </div>
-          <article className="card markdown">
-            {note.body.trim() ? <Markdown src={note.body} onToggle={line => up({ body: toggleCheckbox(note.body, line) })} /> : <p className="muted">Poznámka je prázdná.</p>}
-          </article>
+          {!!note.attachments?.length && <Originals list={note.attachments} />}
+          {note.body.trim() ? (
+            <article className="card markdown"><Markdown src={note.body} onToggle={line => up({ body: toggleCheckbox(note.body, line) })} /></article>
+          ) : !note.attachments?.length && <article className="card markdown"><p className="muted">Poznámka je prázdná.</p></article>}
         </>
       )}
 
@@ -117,7 +130,7 @@ export function NoteView({ note, db, startEdit, onBack, renderTask }: { note: No
       )}
 
       {note.link && <a className="linkbtn" href={note.link} target="_blank" rel="noreferrer">{note.link.startsWith('obsidian:') ? 'Otevřít v Obsidianu ↗' : 'Otevřít zdroj ↗'}</a>}
-      {note.source === 'feed' && note.updatedAt !== note.syncedAt && <p className="muted small-text">Poznámku jsi upravil v Úkolníčku, novější přepis od Clauda ji proto nepřepíše.</p>}
+      {note.source === 'feed' && !note.incoming && note.updatedAt !== note.syncedAt && <p className="muted small-text">Poznámku jsi upravil v Úkolníčku, novější přepis od Clauda ji proto nepřepíše.</p>}
       <div className="chips">
         <button className="small" onClick={() => { up({ archived: !note.archived }); if (!note.archived) onBack() }}>{note.archived ? 'Vrátit z archivu' : 'Archivovat'}</button>
         {sure
@@ -125,6 +138,44 @@ export function NoteView({ note, db, startEdit, onBack, renderTask }: { note: No
           : <button className="danger small" onClick={() => setSure(true)}>Smazat poznámku</button>}
       </div>
     </div>
+  )
+}
+
+/* ---------------- původní stránka (PDF / obrázek z Google Drive) ---------------- */
+
+function Originals({ list }: { list: NoteAttachment[] }) {
+  const [open, setOpen] = useState(() => getPref<boolean>('notes-originals-open', true))
+  const toggle = () => { setOpen(!open); setPref('notes-originals-open', !open) }
+  return (
+    <section className="section">
+      <button className="sectitle grouptoggle" onClick={toggle} aria-expanded={open}>
+        <span className={'caret' + (open ? ' open' : '')} aria-hidden="true">›</span><span className="grow">Původní stránka</span><span className="muted">{list.length}</span>
+      </button>
+      {open && list.map((a, i) => <Original key={(a.driveId ?? a.name ?? '') + i} a={a} />)}
+    </section>
+  )
+}
+
+function Original({ a }: { a: NoteAttachment }) {
+  const [d, setD] = useState<AttachmentData | null>(null)
+  const [err, setErr] = useState('')
+  useEffect(() => { let on = true; setD(null); setErr(''); loadAttachment(a).then(x => on && setD(x), e => on && setErr((e as Error).message)); return () => { on = false } }, [a.driveId, a.name])
+  const kind = attachmentKind(a, d?.mime)
+  return (
+    <figure className="card original">
+      {a.title && <figcaption>{a.title}</figcaption>}
+      {err ? <p className="muted pad-s">{err}</p>
+        : !d ? <p className="muted pad-s">Načítám původní stránku…</p>
+        : kind === 'image' ? <a href={d.url} target="_blank" rel="noreferrer"><img src={d.url} alt={a.title || 'Původní stránka'} /></a>
+        : kind === 'pdf' ? <iframe src={d.url} title={a.title || 'Původní stránka'} />
+        : <p className="muted pad-s">Tento druh souboru tu zobrazit neumím.</p>}
+      {d && (
+        <div className="chips pad-s">
+          <a className="linkbtn" href={d.url} target="_blank" rel="noreferrer">Otevřít celou stránku ↗</a>
+          <a className="linkbtn" href={d.webLink} target="_blank" rel="noreferrer">Na Google Drive ↗</a>
+        </div>
+      )}
+    </figure>
   )
 }
 

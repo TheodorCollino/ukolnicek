@@ -353,3 +353,9 @@ body:has(.gitem.moving){cursor:grabbing;user-select:none}
 .markdown pre code { background: none; padding: 0; }
 .markdown mark { background: color-mix(in srgb, var(--p2) 35%, transparent); color: inherit; padding: 0 2px; border-radius: 2px; }
 .markdown a { color: var(--accent); }
+.original { margin: 0 0 10px; }
+.original figcaption { padding: 10px 14px 0; font-size: 14px; font-weight: 600; color: var(--muted); }
+.original img { display: block; width: 100%; height: auto; background: #fff; }
+.original iframe { display: block; width: 100%; height: min(78vh, 1000px); border: 0; background: #fff; }
+.pad-s { padding: 8px 14px; margin: 0; }
+.incoming { display: flex; flex-direction: column; gap: 10px; border-color: var(--brand); font-size: 15px; }

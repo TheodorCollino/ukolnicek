@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { emptyDB } from './model'
 import { newTask } from './importers'
-import { importNotes, noteSections, noteTasks, parseInline, parseMarkdown, preview, searchNotes, toggleCheckbox } from './notes'
+import { attachmentKind, importNotes, noteSections, noteTasks, parseInline, parseMarkdown, preview, searchNotes, toggleCheckbox } from './notes'
 import { mergeDB } from './drive'
 import { applyRemote } from './cloudsync'
 
@@ -66,4 +66,23 @@ it('poznámky se slučují na Disku i v cloudu', () => {
   importNotes(a, file())
   expect(mergeDB(b, a).notes!.length).toBe(1)
   expect(applyRemote(b, 'notes', a.notes!)!.notes!.length).toBe(1)
+})
+
+it('původní stránka z reMarkablu a novější přepis u upravené poznámky', () => {
+  const db = emptyDB()
+  importNotes(db, file({ prilohy: [{ soubor: 'kd-tesco-2026-12-04.pdf', nazev: 'Strana 1' }, { drive_id: 'abc' }, {}] }))
+  expect(db.notes![0].attachments).toEqual([{ name: 'kd-tesco-2026-12-04.pdf', title: 'Strana 1' }, { driveId: 'abc' }])
+  expect(attachmentKind(db.notes![0].attachments![0])).toBe('pdf')
+  expect(attachmentKind({ name: 'a.PNG' })).toBe('image')
+  db.notes![0].body = 'moje'; db.notes![0].updatedAt = '2026-12-05T09:00:00Z'
+  importNotes(db, file({ text: 'přibyl text', prilohy: [{ soubor: 'kd-v2.pdf' }] }, '2026-12-05T22:00:00+01:00'))
+  expect(db.notes![0].body).toBe('moje')
+  expect(db.notes![0].incoming).toMatchObject({ body: 'přibyl text' })
+  expect(db.notes![0].attachments).toEqual([{ name: 'kd-v2.pdf' }])
+  // bez úprav v Úkolníčku se poznámka prostě aktualizuje
+  const b = emptyDB()
+  importNotes(b, file())
+  importNotes(b, file({ text: 'přibyl text' }, '2026-12-05T22:00:00+01:00'))
+  expect(b.notes![0].body).toBe('přibyl text')
+  expect(b.notes![0].incoming).toBeUndefined()
 })

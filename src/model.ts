@@ -54,6 +54,15 @@ export interface Task {
   syncedAt?: string
 }
 
+export interface NoteAttachment {
+  /** název souboru ve složce Ukolnicek */
+  name?: string
+  /** id souboru na Google Drive (když je známé) */
+  driveId?: string
+  /** popisek, např. "Strana 1" */
+  title?: string
+}
+
 export interface Note {
   id: string
   title: string
@@ -71,6 +80,10 @@ export interface Note {
   link?: string
   /** id úkolů vytažených z poznámky (jako v ukoly-*.json) */
   taskRefs?: string[]
+  /** původní stránky (PDF nebo obrázek) ve složce Ukolnicek na Google Drive */
+  attachments?: NoteAttachment[]
+  /** novější přepis ze zdroje, který čeká, protože poznámka byla upravená v Úkolníčku */
+  incoming?: { title: string; body: string; at: string }
   archived?: boolean
   deleted?: boolean
   createdAt: string
