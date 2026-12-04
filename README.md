@@ -49,12 +49,15 @@ Claude poznámky zapisuje do složky `Ukolnicek` na Google Drive jako soubory `p
       "stitky": ["kd", "tesco"],
       "odkaz": "obsidian://open?vault=…&file=…",
       "ukoly": ["id úkolu z ukoly-claude-*.json"],
+      "prilohy": [{ "soubor": "remarkable-kd-tesco-2026-12-04-s1.png", "drive_id": "nepovinné id souboru", "nazev": "Strana 1" }],
       "stav": "aktivni | archiv | smazano",
       "zmeneno": "2026-12-04T22:00:00+01:00"
     }
   ]
 }
 ```
+
+`prilohy` jsou původní stránky z reMarkablu (kresby, rukopis): každá stránka je samostatný soubor PNG/JPEG (nebo PDF) ve složce `Ukolnicek`, odkázaný názvem (`soubor`) nebo id (`drive_id`). V detailu poznámky se zobrazí nahoře jako „Původní stránka“; aplikace je stahuje přes Google Drive. `text` je pak nepovinný. Když na stránku přibude rukopis, nový soubor s novým názvem a poznámka se stejným `id` a novějším `zmeneno` obrázek vymění (i u poznámky upravené v Úkolníčku). Novější text u upravené poznámky aplikace nabídne k převzetí.
 
 `ukoly` je nepovinné: id úkolů, které Claude z poznámky vytáhl do `ukoly-*.json`; v detailu poznámky se zobrazí jako „Úkoly z poznámky“ a jdou rovnou odškrtnout.
 

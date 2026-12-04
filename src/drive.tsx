@@ -332,3 +332,32 @@ export function DriveSync({ onMessage }: { onMessage: (s: string) => void }) {
     </section>
   )
 }
+
+/* ---------- přílohy poznámek (původní stránky z reMarkablu) ---------- */
+
+export type AttachmentData = { url: string; mime: string; webLink: string }
+const attCache = new Map<string, Promise<AttachmentData>>()
+
+/** Stáhne přílohu poznámky ze složky Ukolnicek (podle id, nebo podle názvu souboru). */
+export function loadAttachment(a: { name?: string; driveId?: string }): Promise<AttachmentData> {
+  const key = a.driveId || 'name:' + a.name
+  let p = attCache.get(key)
+  if (!p) {
+    p = (async () => {
+      if (!getPref('drive-connected', false)) throw new Error('Pro zobrazení původní stránky připoj v Nastavení Google Drive.')
+      let id = a.driveId
+      if (!id) {
+        const folder = getPref<string>('drive-folder', '') || await findFolder()
+        const q = encodeURIComponent(`name='${(a.name ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}' and '${folder}' in parents and trashed=false`)
+        const j = await (await api(`/files?q=${q}&orderBy=modifiedTime desc&fields=files(id)`)).json()
+        id = j.files?.[0]?.id
+        if (!id) throw new Error(`Soubor ${a.name} ve složce Ukolnicek zatím není.`)
+      }
+      const blob = await (await api(`/files/${id}?alt=media`)).blob()
+      return { url: URL.createObjectURL(blob), mime: blob.type, webLink: `https://drive.google.com/file/d/${id}/view` }
+    })()
+    p.catch(() => attCache.delete(key))
+    attCache.set(key, p)
+  }
+  return p
+}

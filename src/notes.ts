@@ -1,4 +1,4 @@
-import { DB, Mode, Note, Task, inMode, now } from './model'
+import { DB, Mode, Note, NoteAttachment, Task, inMode, now } from './model'
 import { fold } from './views'
 
 /*
@@ -32,7 +32,25 @@ export interface NoteFeedItem {
   stav?: string
   /** id úkolů, které Claude z poznámky vytáhl (stejná id jako v ukoly-*.json) */
   ukoly?: string[]
+  /** původní stránka: PDF nebo obrázek nahraný do složky Ukolnicek */
+  prilohy?: { soubor?: string; drive_id?: string; nazev?: string }[]
   zmeneno?: string
+}
+
+export function parseAttachments(p: NoteFeedItem['prilohy']): NoteAttachment[] | undefined {
+  if (!Array.isArray(p)) return undefined
+  const out = p.filter(a => a && (a.soubor || a.drive_id)).map(a => ({
+    ...(a.soubor ? { name: String(a.soubor) } : {}), ...(a.drive_id ? { driveId: String(a.drive_id) } : {}), ...(a.nazev ? { title: String(a.nazev) } : {}),
+  }))
+  return out.length ? out : undefined
+}
+
+/** Druh přílohy podle přípony: obrázek se ukáže rovnou, PDF v prohlížeči PDF. */
+export function attachmentKind(a: NoteAttachment, mime = ''): 'image' | 'pdf' | 'other' {
+  const n = (a.name ?? '').toLowerCase()
+  if (/^image\//.test(mime) || /\.(png|jpe?g|webp|gif|svg)$/.test(n)) return 'image'
+  if (mime === 'application/pdf' || n.endsWith('.pdf')) return 'pdf'
+  return 'other'
 }
 
 const REZIM: Record<string, Mode> = { osobni: 'personal', 'osobní': 'personal', pracovni: 'work', 'pracovní': 'work', oboje: 'both', oba: 'both' }
@@ -49,11 +67,11 @@ export function importNotes(db: DB, json: string, fileName = ''): { added: numbe
   if (!db.notes) db.notes = []
   const byId = new Map(db.notes.map(n => [n.id, n]))
   for (const f of data.poznamky) {
-    if (!f || !f.id || !(f.nazev || f.text)) continue
+    if (!f || !f.id || !(f.nazev || f.text || f.prilohy?.length)) continue
     const id = `note:${app}:${f.id}`
     const stamp = f.zmeneno || data.vygenerovano || now()
     const fields: Partial<Note> = {
-      title: (f.nazev || firstLine(f.text ?? '')).trim(),
+      title: (f.nazev || firstLine(f.text ?? '') || (f.datum ? `Poznámka ${f.datum.slice(0, 10).split('-').reverse().map(Number).join('. ')}` : 'Poznámka')).trim(),
       body: f.text ?? '',
       date: /^\d{4}-\d{2}-\d{2}/.test(f.datum ?? '') ? f.datum!.slice(0, 10) : undefined,
       mode: REZIM[String(f.rezim ?? '').toLowerCase()] ?? 'both',
@@ -62,6 +80,7 @@ export function importNotes(db: DB, json: string, fileName = ''): { added: numbe
       app,
       link: f.odkaz || undefined,
       taskRefs: Array.isArray(f.ukoly) && f.ukoly.length ? f.ukoly.map(String) : undefined,
+      attachments: parseAttachments(f.prilohy),
       archived: f.stav === 'archiv' ? true : undefined,
       deleted: f.stav === 'smazano' ? true : undefined,
     }
@@ -78,11 +97,16 @@ export function importNotes(db: DB, json: string, fileName = ''): { added: numbe
     const editedHere = cur.updatedAt !== cur.syncedAt
     if (editedHere) {
       if (f.stav === 'smazano') { cur.deleted = true; cur.updatedAt = now() }
+      // přílohy v Úkolníčku upravit nejde, nová stránka ze zdroje se proto doplní vždy
+      if (fields.attachments && JSON.stringify(fields.attachments) !== JSON.stringify(cur.attachments)) { cur.attachments = fields.attachments; cur.updatedAt = now() }
+      // novější text ze zdroje nabídnout k převzetí
+      if (fields.body !== cur.body || fields.title !== cur.title) { cur.incoming = { title: fields.title!, body: fields.body!, at: stamp }; cur.updatedAt = now() }
       cur.syncedAt = stamp
       continue
     }
     const keepArchive = cur.archived && f.stav !== 'aktivni'
     Object.assign(cur, fields)
+    delete cur.incoming
     if (keepArchive) cur.archived = true
     cur.updatedAt = stamp; cur.syncedAt = stamp
     res.updated++
