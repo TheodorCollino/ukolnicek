@@ -137,3 +137,16 @@ test('stejný soubor z MATRIXu podruhé nic nezmění a nepřepíše přesun do 
   expect(t.listId).toBe('jiny')
   expect(t.updatedAt).toBe('2026-11-30T06:00:00Z')
 })
+
+it('úkol od Clauda k zakázce jde do existujícího seznamu zakázky', () => {
+  const db = _empty()
+  importFeed(db, JSON.stringify({ aplikace: 'work-zakazky', ukoly: [{ id: 'z-z2', zakazka_id: 'z2', zakazka_nazev: 'Satalická PILA', nazev: 'Satalická PILA – na tobě' }] }), 'ukoly-work-zakazky.json')
+  const pila = db.lists.find(l => l.name === 'Satalická PILA')!
+  importFeed(db, JSON.stringify({ aplikace: 'claude', ukoly: [
+    { id: 'rm1', zakazka_id: 'z2', zakazka_nazev: 'Satalická PILA', nazev: 'Doplnit terasy', rezim: 'pracovni' },
+    { id: 'rm2', zakazka_nazev: 'Satalicka pila', nazev: 'Hydrofobní nátěr', rezim: 'pracovni' },
+  ] }), 'ukoly-claude-remarkable.json')
+  expect(db.tasks.find(t => t.title === 'Doplnit terasy')!.listId).toBe(pila.id)
+  expect(db.tasks.find(t => t.title === 'Hydrofobní nátěr')!.listId).toBe(pila.id)
+  expect(db.lists.filter(l => l.name.toLowerCase().includes('pila'))).toHaveLength(1)
+})

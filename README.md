@@ -27,6 +27,8 @@ Osobní aplikace na úkoly pro Mac, iPhone a iPad (webová aplikace v Safari).
 }
 ```
 
+Úkol k zakázce může poslat i jiný zdroj (např. Claude z ručně psaných poznámek z reMarkablu): stačí `zakazka_id` a/nebo `zakazka_nazev`. Když už seznam té zakázky existuje (podle id zakázky, jinak podle názvu bez ohledu na diakritiku a velikost písmen), úkol jde do něj a nevznikne duplicitní seznam.
+
 ## Poznámky a formát `poznamky-<zdroj>.json` (verze 1)
 
 Sekce **Poznámky** (v menu pod Kalendářem) ukazuje přepisy ručně psaných poznámek z reMarkable (přes Obsidian, čistí je Claude) a vlastní poznámky. Text je v Markdownu (nadpisy, odrážky, `- [ ]` zaškrtávátka, **tučně**, `==zvýraznění==`, citace, odkazy; vlastnosti Obsidianu nahoře se skryjí). Archivované poznámky jsou ve sbalitelné sekci Archiv. Hledání prohledává i poznámky. Poznámky se mezi zařízeními synchronizují přes Firebase (`users/<uid>/notes`).
