@@ -1,4 +1,4 @@
-import { DB, List, Task } from './model'
+import { DB } from './model'
 
 /*
  * Čistá logika synchronizace s cloudem (Firebase), bez knihovny Firebase, aby šla testovat.
@@ -6,7 +6,7 @@ import { DB, List, Task } from './model'
  * kterou cloud má. Posílá se jen to, co se od té verze změnilo.
  */
 
-export type Kind = 'tasks' | 'lists'
+export type Kind = 'tasks' | 'lists' | 'notes'
 type Item = { id: string; updatedAt: string }
 
 /** Otisk obsahu nezávislý na pořadí klíčů; prázdné hodnoty (undefined) se nepočítají, cloud je neukládá. */
@@ -48,7 +48,7 @@ export function pickNewer<T extends Item>(local: T | undefined, remote: T): T {
  */
 export function applyRemote(db: DB, kind: Kind, remote: Item[]): DB | null {
   if (!remote.length) return null
-  const arr = (db[kind] as Item[]).slice()
+  const arr = ((db[kind] ?? []) as Item[]).slice()
   const index = new Map(arr.map((x, i) => [x.id, i]))
   let changed = false
   for (const r of remote) {
@@ -60,7 +60,7 @@ export function applyRemote(db: DB, kind: Kind, remote: Item[]): DB | null {
     changed = true
   }
   if (!changed) return null
-  return kind === 'tasks' ? { ...db, tasks: arr as Task[] } : { ...db, lists: arr as List[] }
+  return { ...db, [kind]: arr } as DB
 }
 
 /** Co poslat do cloudu: místní záznamy, jejichž otisk se liší od verze v cloudu. */

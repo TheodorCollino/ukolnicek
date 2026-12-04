@@ -10,7 +10,7 @@ import { getToken } from './drive'
 
 /*
  * Data Úkolníčku ve Firebase (Firestore), přihlášení přes Google.
- * users/<uid>/tasks/<id> a users/<uid>/lists/<id>: každý úkol a seznam zvlášť,
+ * users/<uid>/tasks/<id>, users/<uid>/lists/<id> a users/<uid>/notes/<id>: každý úkol, seznam a poznámka zvlášť,
  * pravidla databáze pustí ke každé části jen přihlášeného majitele.
  * Firestore drží kopii v zařízení, takže aplikace funguje i bez signálu
  * a změny se odešlou, jakmile je připojení zpět.
@@ -60,15 +60,15 @@ export async function cloudSignOut() { if (auth) await signOut(auth) }
 
 /* ---------- synchronizace ---------- */
 
-const KINDS: Kind[] = ['tasks', 'lists']
+const KINDS: Kind[] = ['tasks', 'lists', 'notes']
 let subs: Unsubscribe[] = []
 let uid = ''
 /** otisk verze, kterou má cloud (podle id záznamu) */
-let known: Record<Kind, Map<string, string>> = { tasks: new Map(), lists: new Map() }
+let known: Record<Kind, Map<string, string>> = { tasks: new Map(), lists: new Map(), notes: new Map() }
 /** první načtení z cloudu hotové (z kopie v zařízení, nebo poprvé ze serveru) */
-let ready: Record<Kind, boolean> = { tasks: false, lists: false }
-let pending: Record<Kind, boolean> = { tasks: false, lists: false }
-let offline: Record<Kind, boolean> = { tasks: true, lists: true }
+let ready: Record<Kind, boolean> = { tasks: false, lists: false, notes: false }
+let pending: Record<Kind, boolean> = { tasks: false, lists: false, notes: false }
+let offline: Record<Kind, boolean> = { tasks: true, lists: true, notes: true }
 let offSaved: (() => void) | null = null
 
 function start(u: User) {
@@ -95,7 +95,7 @@ function start(u: User) {
       pending[kind] = snap.metadata.hasPendingWrites
       offline[kind] = snap.metadata.fromCache
       if (!ready[kind] && (!firstTime || !snap.metadata.fromCache)) ready[kind] = true
-      if (ready.tasks && ready.lists && firstTime && !offline.tasks && !offline.lists) setPref('cloud-synced-uid', uid)
+      if (KINDS.every(k => ready[k]) && firstTime && KINDS.every(k => !offline[k])) setPref('cloud-synced-uid', uid)
       status()
       push()
     }, e => set({ status: 'error', error: e.message })))
@@ -106,26 +106,27 @@ function start(u: User) {
 function stop() {
   subs.forEach(s => s()); subs = []
   offSaved?.(); offSaved = null
-  known = { tasks: new Map(), lists: new Map() }
-  ready = { tasks: false, lists: false }
+  known = { tasks: new Map(), lists: new Map(), notes: new Map() }
+  ready = { tasks: false, lists: false, notes: false }
   uid = ''
   set({ user: null, status: 'off' })
 }
 
 function status() {
-  if (!ready.tasks || !ready.lists) return set({ status: 'connecting' })
-  if (pending.tasks || pending.lists) return set({ status: offline.tasks || offline.lists ? 'offline' : 'sending' })
-  set({ status: offline.tasks || offline.lists ? 'offline' : 'ok' })
+  const off = KINDS.some(k => offline[k])
+  if (!KINDS.every(k => ready[k])) return set({ status: 'connecting' })
+  if (KINDS.some(k => pending[k])) return set({ status: off ? 'offline' : 'sending' })
+  set({ status: off ? 'offline' : 'ok' })
 }
 
 /** Pošle do cloudu jen změněné úkoly a seznamy. Bez signálu se zařadí do fronty v zařízení. */
 function push() {
-  if (!fs || !uid || !ready.tasks || !ready.lists) return
+  if (!fs || !uid || !KINDS.every(k => ready[k])) return
   const db = getDB()
   const batches: ReturnType<typeof writeBatch>[] = []
   let n = 0
   for (const kind of KINDS) {
-    for (const item of planPush(db[kind] as { id: string; updatedAt: string }[], known[kind])) {
+    for (const item of planPush((db[kind] ?? []) as { id: string; updatedAt: string }[], known[kind])) {
       if (n % 400 === 0) batches.push(writeBatch(fs))
       const d = toDoc(item)
       batches[batches.length - 1].set(doc(fs, 'users', uid, kind, docId(item.id)), d)

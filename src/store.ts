@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { DB, List, Task, emptyDB, now, INBOX_ID } from './model'
+import { DB, List, Note, Task, emptyDB, now, uid, INBOX_ID } from './model'
 import { newTask } from './importers'
 import { nextOccurrence, spawnRepeats, ymd } from './repeat'
 
@@ -12,6 +12,7 @@ function load(): DB {
     if (raw) {
       const db = JSON.parse(raw) as DB
       if (!db.lists.some(l => l.id === INBOX_ID)) db.lists.unshift(emptyDB().lists[0])
+      if (!Array.isArray(db.notes)) db.notes = []
       return db
     }
   } catch { /* prázdné nebo nedostupné úložiště */ }
@@ -26,7 +27,7 @@ let quiet = 0
 function commit() {
   // dokončené opakované úkoly (tady, v Google Tasks i na jiném zařízení) dostanou další výskyt
   const spawned = spawnRepeats(db) > 0
-  db = { ...db, lists: [...db.lists], tasks: [...db.tasks] }
+  db = { ...db, lists: [...db.lists], tasks: [...db.tasks], notes: [...(db.notes ?? [])] }
   const notify = quiet === 0 || spawned
   listeners.forEach(l => l())
   clearTimeout(saveTimer)
@@ -106,6 +107,19 @@ export const actions = {
     mutate(d => {
       const i = d.lists.findIndex(l => l.id === id)
       if (i >= 0) d.lists[i] = { ...d.lists[i], ...p, updatedAt: now() }
+    })
+  },
+  addNote(p: Partial<Note>) {
+    const t = now()
+    const n: Note = { id: uid(), title: '', body: '', mode: 'both', tags: [], source: 'local', createdAt: t, updatedAt: t, date: new Date().toLocaleDateString('sv-SE'), ...p }
+    mutate(d => { (d.notes ??= []).push(n) })
+    return n
+  },
+  updateNote(id: string, p: Partial<Note>) {
+    mutate(d => {
+      const arr = d.notes ?? []
+      const i = arr.findIndex(n => n.id === id)
+      if (i >= 0) arr[i] = { ...arr[i], ...p, updatedAt: now() }
     })
   },
   deleteList(id: string) {

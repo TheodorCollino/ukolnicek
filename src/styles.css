@@ -90,7 +90,7 @@ button.danger.small { background: var(--soft); }
 .popover label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--muted); }
 .popover input[type=color] { padding: 2px; height: 40px; }
 
-.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
   padding: 6px 8px calc(8px + env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--surface) 94%, transparent);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-top: 1px solid var(--line); }
 .tab { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; font-weight: 600; color: var(--muted); padding: 4px 0; }
@@ -337,3 +337,34 @@ body:has(.gitem.moving){cursor:grabbing;user-select:none}
 .repeatbox select, .repeatbox input { max-width: none; }
 .fields .field.repeatinfo { min-height: 0; padding: 6px 14px 8px; }
 .fields .field.repeatinfo > span { font-size: 13px; }
+
+/* ---------- Poznámky ---------- */
+.noterow { width: 100%; display: flex; flex-direction: column; gap: 4px; padding: 11px 14px 10px; border-bottom: 1px solid var(--line); text-align: left; }
+.noterow:last-child { border-bottom: 0; }
+.noterow:hover { background: var(--soft); }
+.noterow .rowtitle { font-weight: 600; }
+.notepreview { font-size: 14px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.noteview { max-width: 760px; }
+.notebar { align-items: center; }
+.notetitle { font-size: 20px; font-weight: 700; width: 100%; }
+.notebody { font: 15px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; min-height: 320px; }
+.notemeta { padding: 0 4px; }
+.markdown { padding: 14px 18px; font-size: 16px; line-height: 1.55; overflow-wrap: anywhere; }
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }
+.markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6 { margin: 18px 0 6px; line-height: 1.3; }
+.markdown h2 { font-size: 20px; } .markdown h3 { font-size: 17px; } .markdown h4, .markdown h5, .markdown h6 { font-size: 15px; color: var(--muted); }
+.markdown p { margin: 8px 0; }
+.markdown ul, .markdown ol { margin: 8px 0; padding-left: 22px; }
+.markdown li { margin: 3px 0; }
+.markdown ul.checks { list-style: none; padding-left: 2px; }
+.markdown ul.checks li { display: flex; gap: 8px; align-items: flex-start; }
+.markdown ul.checks input { min-height: 0; width: 18px; height: 18px; margin: 3px 0 0; padding: 0; accent-color: var(--btn); flex: none; }
+.markdown li.checked > span { color: var(--muted); text-decoration: line-through; }
+.markdown blockquote { margin: 10px 0; padding: 6px 12px; border-left: 3px solid var(--brand); background: var(--soft); border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+.markdown hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
+.markdown code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--soft); padding: 1px 5px; border-radius: var(--r-sm); }
+.markdown pre { background: var(--soft); padding: 10px 12px; border-radius: var(--r); overflow-x: auto; }
+.markdown pre code { background: none; padding: 0; }
+.markdown mark { background: color-mix(in srgb, var(--p2) 35%, transparent); color: inherit; padding: 0 2px; border-radius: 2px; }
+.markdown a { color: var(--accent); }

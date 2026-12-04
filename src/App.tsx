@@ -15,8 +15,10 @@ import { CALENDAR_SCOPE, CalData, cachedCalendar, calModes, eventsOnDay, fetchCa
 import { getToken } from './drive'
 import { Connections } from './connections'
 import { CloudCard, signInEverywhere, useCloud } from './cloudui'
+import { NoteRows, NoteView, NotesScreen } from './notesui'
+import { searchNotes } from './notes'
 
-type View = { kind: 'today' } | { kind: 'week' } | { kind: 'lists' } | { kind: 'list'; id: string } | { kind: 'settings' } | { kind: 'calendar' } | { kind: 'search' }
+type View = { kind: 'today' } | { kind: 'week' } | { kind: 'lists' } | { kind: 'list'; id: string } | { kind: 'settings' } | { kind: 'calendar' } | { kind: 'search' } | { kind: 'notes' } | { kind: 'note'; id: string; edit?: boolean }
 
 export default function App() {
   const db = useDB()
@@ -58,6 +60,10 @@ export default function App() {
   const listsInMode = db.lists.filter(l => inMode(l.mode, mode)).sort((a, b) => a.order - b.order)
   const currentList = view.kind === 'list' ? db.lists.find(l => l.id === view.id) : undefined
   if (view.kind === 'list' && !currentList) setTimeout(() => setView({ kind: 'lists' }))
+  const currentNote = view.kind === 'note' ? db.notes?.find(n => n.id === view.id && !n.deleted) : undefined
+  if (view.kind === 'note' && !currentNote) setTimeout(() => setView({ kind: 'notes' }))
+  const openNote = (id: string, edit?: boolean) => { setBack(view.kind === 'search' ? back : view); go({ kind: 'note', id, edit }) }
+  const noteHits = view.kind === 'search' ? searchNotes(db, mode, query) : []
 
   let title = 'Dnes', sub = cap(new Date().toLocaleDateString('cs-CZ', { weekday: 'long', day: 'numeric', month: 'long' }))
   let sections: Section[] = []
@@ -65,6 +71,8 @@ export default function App() {
   if (view.kind === 'week') { title = 'Příštích 7 dní'; sub = 'Všechno naplánované, nejdřív nejbližší'; sections = weekSections(tasks) }
   if (view.kind === 'lists') { title = 'Seznamy'; sub = MODE_LABEL[mode] === 'Oba režimy' ? 'Všechny seznamy' : MODE_LABEL[mode] }
   if (view.kind === 'calendar') { title = 'Kalendář'; sub = 'Události z Google Kalendáře a úkoly s termínem' }
+  if (view.kind === 'notes') { title = 'Poznámky'; sub = 'Přepisy z reMarkable a vlastní poznámky' }
+  if (currentNote) { title = currentNote.title.trim() || 'Poznámka'; sub = '' }
   if (view.kind === 'settings') { title = 'Nastavení'; sub = 'Import, záloha a synchronizace' }
   if (view.kind === 'search') { title = 'Hledání'; sub = query.trim() ? `„${query.trim()}“ · ${MODE_LABEL[mode] === 'Oba režimy' ? 'všechny úkoly' : MODE_LABEL[mode].toLowerCase() + ' úkoly'}` : ''; sections = searchSections(db, tasks, query) }
   if (currentList) { title = currentList.name; sub = `${MODE_LABEL[currentList.mode]} · ${openCount(db, currentList.id)} nedokončených`; sections = listSections(db, currentList.id, mode) }
@@ -87,6 +95,7 @@ export default function App() {
           <NavItem active={view.kind === 'today'} onClick={() => go({ kind: 'today' })} icon="sun" label="Dnes" count={todayCount(tasks)} />
           <NavItem active={view.kind === 'week'} onClick={() => go({ kind: 'week' })} icon="week" label="Příštích 7 dní" />
           <NavItem active={view.kind === 'calendar'} onClick={() => go({ kind: 'calendar' })} icon="cal" label="Kalendář" />
+          <NavItem active={view.kind === 'notes' || view.kind === 'note'} onClick={() => go({ kind: 'notes' })} icon="note" label="Poznámky" />
         </nav>
         <hr className="navsep" />
         <ListGroups db={db} lists={listsInMode} activeId={currentList?.id} onOpen={id => go({ kind: 'list', id })} />
@@ -117,15 +126,24 @@ export default function App() {
           {view.kind !== 'settings' && <ConnectBanner />}
           {view.kind === 'lists' && <ListsScreen db={db} lists={listsInMode} mode={mode} onOpen={id => go({ kind: 'list', id })} />}
           {view.kind === 'settings' && <Settings db={db} />}
+          {view.kind === 'notes' && <NotesScreen db={db} mode={mode} onOpen={openNote} />}
+          {currentNote && <NoteView note={currentNote} db={db} startEdit={view.kind === 'note' && !!view.edit} onBack={() => go(back.kind === 'note' ? { kind: 'notes' } : back)}
+            renderTask={t => <TaskRow key={t.id} t={t} db={db} showList showMode={false} onOpen={setOpenId} active={openId === t.id} />} />}
           {view.kind === 'calendar' && <CalendarView db={db} tasks={tasks} mode={mode} view={calView} onOpen={setOpenId} openId={openId} />}
           {sections.map(s => (
             <TaskSectionView key={s.id} s={s} db={db} showList={view.kind !== 'list'} showMode={mode === 'both'} onOpen={setOpenId} openId={openId} />
           ))}
+          {noteHits.length > 0 && (
+            <section className="section">
+              <div className="sectitle"><span>Poznámky</span><span className="muted">{noteHits.length}</span></div>
+              <NoteRows notes={noteHits} showMode={mode === 'both'} onOpen={openNote} />
+            </section>
+          )}
         </div>
       </main>
 
       {composer && <Composer db={db} mode={mode} listId={defaultList} defaultToday={defaultToday} voice={composer === 'voice'} onClose={() => setComposer(null)} />}
-      {!openTask && !composer && (
+      {!openTask && !composer && view.kind !== 'notes' && view.kind !== 'note' && (
         <div className="fabs">
           <button className="mic big" onClick={() => setComposer('voice')} aria-label="Vytvořit úkol hlasem"><Icon name="mic" /></button>
           <button className="primary create" onClick={() => setComposer('text')}><span aria-hidden="true">+</span> Vytvořit úkol</button>
@@ -137,6 +155,7 @@ export default function App() {
         <Tab active={view.kind === 'today'} onClick={() => go({ kind: 'today' })} icon="sun" label="Dnes" />
         <Tab active={view.kind === 'week'} onClick={() => go({ kind: 'week' })} icon="week" label="7 dní" />
         <Tab active={view.kind === 'calendar'} onClick={() => go({ kind: 'calendar' })} icon="cal" label="Kalendář" />
+        <Tab active={view.kind === 'notes' || view.kind === 'note'} onClick={() => go({ kind: 'notes' })} icon="note" label="Poznámky" />
         <Tab active={view.kind === 'lists' || view.kind === 'list'} onClick={() => go({ kind: 'lists' })} icon="list" label="Seznamy" />
         <Tab active={view.kind === 'settings'} onClick={() => go({ kind: 'settings' })} icon="gear" label="Nastavení" />
       </nav>
@@ -150,7 +169,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (q: string) =
   return (
     <label className="search">
       <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="2" /><path d="m20 20-4-4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
-      <input className="searchbox" type="search" placeholder="Hledat úkoly" aria-label="Hledat úkoly" value={value}
+      <input className="searchbox" type="search" placeholder="Hledat úkoly a poznámky" aria-label="Hledat úkoly a poznámky" value={value}
         onChange={e => onChange(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { onChange(''); (e.target as HTMLInputElement).blur() } }} />
       {value && <button type="button" className="searchclear" aria-label="Zrušit hledání" onClick={() => onChange('')}>×</button>}
     </label>
@@ -999,7 +1018,7 @@ function download(name: string, text: string) {
   a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 
-type IconName = 'sun' | 'week' | 'list' | 'gear' | 'tick' | 'mic' | 'cal' | 'repeat'
+type IconName = 'sun' | 'week' | 'list' | 'gear' | 'tick' | 'mic' | 'cal' | 'repeat' | 'note'
 function Icon({ name, small }: { name: IconName; small?: boolean }) {
   const p = { width: small ? 13 : 20, height: small ? 13 : 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true }
   switch (name) {
@@ -1008,6 +1027,7 @@ function Icon({ name, small }: { name: IconName; small?: boolean }) {
     case 'list': return <svg {...p}><path d="M8 6h13M8 12h13M8 18h13" /><circle cx="3.5" cy="6" r="1" /><circle cx="3.5" cy="12" r="1" /><circle cx="3.5" cy="18" r="1" /></svg>
     case 'gear': return <svg {...p}><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
     case 'cal': return <svg {...p}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /><circle cx="8" cy="15" r="1" /><circle cx="12" cy="15" r="1" /><circle cx="16" cy="15" r="1" /></svg>
+    case 'note': return <svg {...p}><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><path d="M14 3v6h6M8 13h8M8 17h5" /></svg>
     case 'mic': return <svg {...p}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6" /></svg>
     case 'repeat': return <svg {...p}><path d="M17 2l4 4-4 4" /><path d="M3 11V9a3 3 0 0 1 3-3h15" /><path d="M7 22l-4-4 4-4" /><path d="M21 13v2a3 3 0 0 1-3 3H3" /></svg>
     case 'tick': return <svg {...p} width={14} height={14} strokeWidth={3}><path d="M5 12l5 5 9-10" /></svg>
