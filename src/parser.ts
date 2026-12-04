@@ -1,3 +1,4 @@
+import { firstOnOrAfter, formatRule, Rule, WD } from './repeat'
 /**
  * Rozpozná z českého textu termín, čas, prioritu a štítky.
  * "Zavolat účetní zítra v 9", "Faktura Enesa do 5. 12. !3 #fakturace", "Porada v pondělí v 8:30".
@@ -8,6 +9,8 @@ export interface Parsed {
   hasTime: boolean
   priority: number
   tags: string[]
+  /** pravidlo opakování (RRULE), např. z „každé pondělí“ */
+  repeat?: string
 }
 
 const WEEKDAYS: [string, number][] = [
@@ -52,6 +55,9 @@ export function parseQuickAdd(input: string, now = new Date()): Parsed {
   // priorita !1..!3
   let m = take(new RegExp(B + '!([0-3])' + E, 'u'))
   if (m) priority = Number(m[1])
+
+  // opakování (dřív než dny v týdnu: „každé pondělí“)
+  const repeat = takeRepeat(take)
 
   // čas
   m = take(new RegExp(B + '(?:v|ve)\\s+(\\d{1,2})(?:[:.](\\d{2}))?(?:\\s?(?:h|hod|hodin))?' + E, 'iu'))
@@ -117,6 +123,7 @@ export function parseQuickAdd(input: string, now = new Date()): Parsed {
     }
   }
 
+  if (repeat && !day) day = firstOnOrAfter(repeat, today)
   if (hour !== undefined && !day) day = today
   let due: Date | undefined
   if (day) {
@@ -124,5 +131,41 @@ export function parseQuickAdd(input: string, now = new Date()): Parsed {
     if (hour !== undefined) due.setHours(hour, minute, 0, 0)
   }
 
-  return { title: text.replace(/\s+/g, ' ').trim(), due, hasTime: hour !== undefined, priority, tags }
+  return { title: text.replace(/\s+/g, ' ').trim(), due, hasTime: hour !== undefined, priority, tags, ...(repeat ? { repeat } : {}) }
+}
+
+/* ---------- opakování ---------- */
+
+const DAY_FORMS: [string, number][] = [
+  ['pondělí', 1], ['po', 1], ['úterý', 2], ['út', 2], ['středu', 3], ['středa', 3], ['st', 3], ['čtvrtek', 4], ['čt', 4],
+  ['pátek', 5], ['pá', 5], ['sobotu', 6], ['sobota', 6], ['so', 6], ['neděli', 0], ['neděle', 0], ['ne', 0],
+]
+const DAY_RE = DAY_FORMS.map(d => d[0]).join('|')
+const NUM: Record<string, number> = { druhý: 2, druhé: 2, druhou: 2, třetí: 3, čtvrtý: 4, čtvrté: 4, čtvrtou: 4 }
+const UNIT_RE = '(den|dny|dní|dnů|týden|týdny|týdnů|měsíc|měsíce|měsíců|rok|roky|roků|let)'
+const unitFreq = (u: string): Rule['freq'] => /^d/.test(u) ? 'DAILY' : /^t/.test(u) ? 'WEEKLY' : /^m/.test(u) ? 'MONTHLY' : 'YEARLY'
+
+/** „denně“, „každý pracovní den“, „každé pondělí a čtvrtek“, „každé 2 týdny“, „každého 15.“, „ročně“ … */
+function takeRepeat(take: (re: RegExp) => RegExpMatchArray | null): string | undefined {
+  const K = '(?:každý|každé|každou|každého|každých)\\s+'
+  let m: RegExpMatchArray | null
+  if (take(new RegExp(B + K + '(?:pracovní|všední)\\s+den' + E, 'iu'))) return formatRule({ freq: 'WEEKLY', interval: 1, byDay: ['MO', 'TU', 'WE', 'TH', 'FR'] })
+  m = take(new RegExp(B + K + '((?:' + DAY_RE + ')(?:\\s*(?:,|a|i)\\s*(?:' + DAY_RE + '))*)' + E, 'iu'))
+  if (m) {
+    const days = [...new Set(m[1].toLowerCase().split(/\s*(?:,|\sa\s|\si\s)\s*/).map(w => DAY_FORMS.find(d => d[0] === w.trim())?.[1]).filter((d): d is number => d !== undefined))]
+    if (days.length) return formatRule({ freq: 'WEEKLY', interval: 1, byDay: days.map(d => WD[d]) })
+  }
+  m = take(new RegExp(B + '(?:každého|každý\\s+měsíc)\\s+(\\d{1,2})\\.' + E, 'iu'))
+  if (m && Number(m[1]) >= 1 && Number(m[1]) <= 31) return formatRule({ freq: 'MONTHLY', interval: 1, byMonthDay: Number(m[1]) })
+  m = take(new RegExp(B + K + '(?:(\\d{1,2})\\.?|(druhý|druhé|druhou|třetí|čtvrtý|čtvrté|čtvrtou))\\s+' + UNIT_RE + E, 'iu'))
+  if (m) {
+    const n = m[1] ? Number(m[1]) : NUM[m[2].toLowerCase()]
+    if (n >= 1 && n <= 365) return formatRule({ freq: unitFreq(m[3].toLowerCase()), interval: n })
+  }
+  m = take(new RegExp(B + '(?:(denně|každodenně)|(týdně)|(měsíčně)|(ročně)|' + K + '(den|týden|měsíc|rok))' + E, 'iu'))
+  if (m) {
+    const freq: Rule['freq'] = m[1] ? 'DAILY' : m[2] ? 'WEEKLY' : m[3] ? 'MONTHLY' : m[4] ? 'YEARLY' : unitFreq(m[5].toLowerCase())
+    return formatRule({ freq, interval: 1 })
+  }
+  return undefined
 }
