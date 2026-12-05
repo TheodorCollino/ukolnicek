@@ -73,7 +73,7 @@ export async function mirrorToGoogle(db: DB, api: MirrorApi, trash: string[] = [
   const remote = new Map((await api.lists()).map(l => [l.id, l.title]))
   // seznamy smazané v Úkolníčku
   for (const id of trash) if (remote.has(id)) { await api.deleteList(id); remote.delete(id); ops++ }
-  const lists = db.lists.filter(l => l.source !== 'gtasks')
+  const lists = db.lists.filter(l => l.source !== 'gtasks' && !l.deleted)
   const titles = mirrorTitles(lists)
   const byTitle = new Map<string, List[]>()
   for (const l of lists) { const t = titles.get(l.id)!; byTitle.set(t, [...(byTitle.get(t) ?? []), l]) }

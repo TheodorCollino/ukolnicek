@@ -50,6 +50,7 @@ export const googleTasks: Provider = {
     return gtTask(await (await gt(`/lists/${listId}/tasks/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: gtBody(t) })).json())
   },
   async remove(listId, id) { await gt(`/lists/${listId}/tasks/${id}`, { method: 'DELETE' }) },
+  async removeList(listId) { await gt(`/users/@me/lists/${listId}`, { method: 'DELETE' }) },
 }
 
 const json = { 'Content-Type': 'application/json' }
@@ -135,6 +136,7 @@ export const microsoftTodo: Provider = {
     await msFetch(`${G}/lists/${listId}/tasks/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: msBody(t) })
   },
   async remove(listId, id) { await msFetch(`${G}/lists/${listId}/tasks/${id}`, { method: 'DELETE' }) },
+  async removeList(listId) { await msFetch(`${G}/lists/${listId}`, { method: 'DELETE' }) },
 }
 
 /* ---------- rychlé odeslání změn do Google Tasks ---------- */

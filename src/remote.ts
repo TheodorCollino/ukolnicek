@@ -1,4 +1,4 @@
-import { DB, List, Mode, Task, now } from './model'
+import { DB, INBOX_ID, List, Mode, Task, now } from './model'
 import { newTask } from './importers'
 
 /*
@@ -30,6 +30,8 @@ export interface Provider {
   /** může vrátit úkol tak, jak ho služba po změně uložila */
   update(listId: string, id: string, t: Task): Promise<RemoteTask | void>
   remove(listId: string, id: string): Promise<void>
+  /** smaže celý seznam ve službě; výchozí seznam služba smazat nedovolí (vyhodí chybu) */
+  removeList?(listId: string): Promise<void>
   /** jak služba uloží místní prioritu (aby se nepřepisovala tam a zpět) */
   normPriority?(p: number): number
 }
@@ -66,6 +68,7 @@ export async function syncProvider(db: DB, p: Provider, mode: Mode): Promise<Syn
   for (const rl of remoteLists) {
     const lext = pre + rl.id
     let list = listByExt.get(lext)
+    if (list?.deleted) { await dropDeletedList(db, p, rl.id, lext, movedOld, res); continue }
     if (!list) {
       list = { id: lext, name: rl.name, color: p.key === 'gtasks' ? '#1A73E8' : '#0F6CBD', mode, source: p.key, externalId: lext, order: db.lists.length, updatedAt: now() } as List
       db.lists.push(list); listByExt.set(lext, list); res.lists++
@@ -134,6 +137,34 @@ export async function syncProvider(db: DB, p: Provider, mode: Mode): Promise<Syn
     }
   }
   return res
+}
+
+/**
+ * Seznam smazaný v Úkolníčku, který ve službě pořád je: smazat ho i tam, aby se při další synchronizaci nevrátil.
+ * Úkoly z něj jsou po smazání v Inboxu Úkolníčku; nové nedokončené úkoly, které mezitím přibyly ve službě,
+ * se do Inboxu převezmou taky, aby se smazáním seznamu nic neztratilo.
+ * Výchozí seznam (Google „Moje úkoly“) smazat nejde: zůstane v Úkolníčku skrytý a jeho úkoly se přestěhují do Inboxu.
+ */
+async function dropDeletedList(db: DB, p: Provider, listId: string, lext: string, movedOld: Set<string>, res: SyncResult) {
+  const tpre = lext + ':'
+  const remote = await p.tasks(listId)
+  const known = new Set(db.tasks.map(t => t.externalId).filter(Boolean))
+  const taken: RemoteTask[] = []
+  for (const r of remote) {
+    const ext = tpre + r.id
+    if (movedOld.has(ext)) { taken.push(r); continue }
+    if (known.has(ext) || r.done) continue
+    db.tasks.push(newTask({ ...fromRemote(r), listId: INBOX_ID, origin: p.label }))
+    res.added++; taken.push(r)
+  }
+  let removed = false
+  if (p.removeList) { try { await p.removeList(listId); removed = true; res.pushed++ } catch { /* výchozí seznam */ } }
+  if (!removed) for (const r of taken) { await p.remove(listId, r.id); res.pushed++ }
+  // úkoly, které v Úkolníčku zůstaly ve smazaném seznamu (např. z jiného zařízení), do Inboxu
+  for (const t of db.tasks) {
+    if (t.listId !== lext) continue
+    t.listId = INBOX_ID; t.externalId = undefined; t.syncedAt = undefined; t.source = 'local'; t.updatedAt = now()
+  }
 }
 
 function fromRemote(r: RemoteTask): Partial<Task> {
