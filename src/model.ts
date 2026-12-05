@@ -15,6 +15,11 @@ export interface List {
   mirrorId?: string
   /** vlastní skupina (složka) v postranním panelu */
   group?: string
+  /**
+   * Smazaný seznam zůstává v datech jako „náhrobek“, aby ho synchronizace (cloud, jiné zařízení,
+   * Google Tasks) nevrátila zpátky. V aplikaci se nezobrazuje.
+   */
+  deleted?: boolean
   updatedAt: string
 }
 

@@ -239,7 +239,7 @@ export function findOwnList(db: DB, name: string): List | undefined {
   const k = listKey(name)
   if (!k) return undefined
   if (k === 'inbox') return db.lists.find(l => l.id === INBOX_ID)
-  const cands = db.lists.filter(l => !l.externalId?.startsWith('feed:') && listKey(l.name) === k)
+  const cands = db.lists.filter(l => !l.deleted && !l.externalId?.startsWith('feed:') && listKey(l.name) === k)
   // seznamy napojené na Google Tasks / To Do až nakonec (zdrojové úkoly se do služby neposílají)
   return cands.find(l => l.source !== 'gtasks' && l.source !== 'mstodo') ?? cands[0]
 }
@@ -247,7 +247,7 @@ export function findOwnList(db: DB, name: string): List | undefined {
 /** Seznam zakázky, který už založil jiný zdroj: podle id zakázky (…:z2), jinak podle názvu bez ohledu na diakritiku. */
 export function findJobList(db: DB, listExt: string, id?: string, name?: string): List | undefined {
   if (db.lists.some(l => l.externalId === listExt)) return undefined
-  const jobs = db.lists.filter(l => l.externalId?.startsWith('feed:') && !l.externalId.includes(':seznam:') && !l.externalId.endsWith(':_ostatni'))
+  const jobs = db.lists.filter(l => !l.deleted && l.externalId?.startsWith('feed:') && !l.externalId.includes(':seznam:') && !l.externalId.endsWith(':_ostatni'))
   if (id) { const byId = jobs.find(l => l.externalId!.endsWith(':' + id)); if (byId) return byId }
   const k = name ? listKey(name) : ''
   return k ? jobs.find(l => listKey(l.name) === k) : undefined
@@ -274,8 +274,13 @@ function ensureList(db: DB, name: string, source: List['source'], res: { lists: 
   if (/^inbox$/i.test(name) && !externalId) return db.lists.find(l => l.id === INBOX_ID)!
   const found = externalId
     ? db.lists.find(l => l.externalId === externalId)
-    : db.lists.find(l => l.name.toLowerCase() === name.toLowerCase() && !l.externalId?.startsWith('feed:'))
-  if (found) { if (externalId && found.name !== name) found.name = name; return found }
+    : db.lists.find(l => !l.deleted && l.name.toLowerCase() === name.toLowerCase() && !l.externalId?.startsWith('feed:'))
+  if (found) {
+    if (externalId && found.name !== name) found.name = name
+    // zdroj (zakázka) posílá nové úkoly do seznamu, který byl smazán: seznam se vrátí, aby úkoly nezmizely
+    if (found.deleted) { found.deleted = false; found.updatedAt = now(); res.lists++ }
+    return found
+  }
   const list: List = {
     id: uid(), name, color: PALETTE[db.lists.length % PALETTE.length],
     mode: mode ?? guessMode(name), source, externalId, order: db.lists.length, updatedAt: now(),
@@ -310,7 +315,8 @@ export function importTickTickJson(db: DB, json: string): ImportResult {
   for (const l of data.lists) {
     if (l.id === 'inbox') { listIds.set(l.id, INBOX_ID); continue }
     const ext = 'ticktick-list:' + l.id
-    let list = db.lists.find(x => x.externalId === ext) ?? db.lists.find(x => x.name.toLowerCase() === l.name.toLowerCase() && !x.externalId)
+    let list = db.lists.find(x => x.externalId === ext) ?? db.lists.find(x => !x.deleted && x.name.toLowerCase() === l.name.toLowerCase() && !x.externalId)
+    if (list?.deleted) { listIds.set(l.id, INBOX_ID); continue } // seznam v Úkolníčku smazaný
     if (!list) {
       list = { id: uid(), name: l.name, color: PALETTE[db.lists.length % PALETTE.length], mode: l.mode, source: 'ticktick', externalId: ext, order: db.lists.length, updatedAt: now() }
       db.lists.push(list); res.lists++

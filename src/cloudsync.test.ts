@@ -44,3 +44,14 @@ describe('cloudsync', () => {
     expect(docId('..')).not.toBe('..')
   })
 })
+
+describe('smazaný seznam v cloudu', () => {
+  it('náhrobek je novější, starší verze z cloudu ho nevrátí', async () => {
+    const { applyRemote } = await import('./cloudsync')
+    const { emptyDB } = await import('./model')
+    const db = emptyDB()
+    db.lists.push({ id: 'gtasks:L1', name: 'Mobile List', color: '#000', mode: 'personal', source: 'gtasks', order: 1, deleted: true, updatedAt: '2026-12-05T10:00:00.000Z' })
+    const old = { ...db.lists[1], deleted: undefined, updatedAt: '2026-12-04T10:00:00.000Z' }
+    expect(applyRemote(db, 'lists', [old])).toBeNull()
+  })
+})

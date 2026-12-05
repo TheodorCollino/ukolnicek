@@ -98,3 +98,60 @@ it('úkol ze stránky Hledání v poště (aplikace hledani-v-poste) jde do „Z
   importFeed(db, JSON.stringify({ aplikace: 'hledani-v-poste', ukoly: [{ id: 'mx', zakazka_id: 'posta', zakazka_nazev: 'Z pošty', nazev: 'Zaplatit fakturu', termin: '' }] }), 'ukoly-hledani-v-poste-2026-11-29-mx.json')
   expect(db.lists.find(l => l.name === 'Z pošty')!.mode).toBe('both')
 })
+
+describe('seznam smazaný v Úkolníčku', () => {
+  // stejný postup jako actions.deleteList: náhrobek, úkoly do Inboxu
+  function deleteLocally(db: ReturnType<typeof emptyDB>, id: string) {
+    const stamp = new Date(Date.now() + 1).toISOString()
+    db.lists = db.lists.map(l => l.id === id ? { ...l, deleted: true, updatedAt: stamp } : l)
+    db.tasks = db.tasks.map(t => t.listId === id ? { ...t, listId: 'inbox', updatedAt: stamp } : t)
+  }
+
+  it('smaže se i v Google Tasks a další synchronizace ho nevrátí', async () => {
+    const { p, store, calls } = fake()
+    const lists = [{ id: 'L1', name: 'Mobile List' }]
+    p.lists = async () => lists.map(l => ({ ...l }))
+    p.removeList = async id => { lists.splice(lists.findIndex(l => l.id === id), 1); delete store[id]; calls.push('removeList') }
+    const db = emptyDB()
+    await syncProvider(db, p, 'personal')
+    const lid = db.tasks[0].listId
+    // mezitím v Google přibyl nový úkol, který Úkolníček ještě nezná
+    store.L1.push({ id: 'b', title: 'Nový z telefonu', notes: '', done: false, updated: new Date().toISOString() })
+    deleteLocally(db, lid)
+
+    await syncProvider(db, p, 'personal')
+    expect(calls).toEqual(['removeList'])
+    expect(lists).toEqual([])
+    expect(db.lists.find(l => l.id === lid)!.deleted).toBe(true)
+    // nic se neztratilo: oba úkoly jsou v Inboxu a už nejsou vázané na Google
+    const inbox = db.tasks.filter(t => t.listId === 'inbox' && !t.deleted)
+    expect(inbox.map(t => t.title).sort()).toEqual(['Nový z telefonu', 'Od Gemini'])
+    expect(inbox.every(t => !t.externalId && t.source === 'local')).toBe(true)
+
+    calls.length = 0
+    const r = await syncProvider(db, p, 'personal')
+    expect(r).toMatchObject({ added: 0, lists: 0 })
+    expect(calls).toEqual([])
+    expect(db.lists.filter(l => !l.deleted).map(l => l.id)).toEqual(['inbox'])
+  })
+
+  it('výchozí seznam, který Google smazat nedovolí, zůstane skrytý a jeho úkoly jdou do Inboxu', async () => {
+    const { p, store, calls } = fake()
+    p.removeList = async () => { calls.push('removeList'); throw new Error('400 Invalid Value') }
+    const db = emptyDB()
+    await syncProvider(db, p, 'personal')
+    const lid = db.tasks[0].listId
+    deleteLocally(db, lid)
+    await syncProvider(db, p, 'personal')
+    expect(calls).toEqual(['removeList', 'remove'])
+    expect(store.L1).toEqual([])
+    expect(db.lists.find(l => l.id === lid)!.deleted).toBe(true)
+
+    // nový úkol od Gemini do výchozího seznamu se objeví v Inboxu, seznam se nevrátí
+    store.L1.push({ id: 'c', title: 'Další od Gemini', notes: '', done: false, updated: new Date().toISOString() })
+    await syncProvider(db, p, 'personal')
+    expect(db.lists.find(l => l.id === lid)!.deleted).toBe(true)
+    expect(db.tasks.filter(t => t.listId === 'inbox' && !t.deleted).map(t => t.title)).toContain('Další od Gemini')
+    expect(store.L1).toEqual([])
+  })
+})

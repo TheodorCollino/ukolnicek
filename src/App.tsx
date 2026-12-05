@@ -16,10 +16,18 @@ import { CloudCard, signInEverywhere, useCloud } from './cloudui'
 import { NoteRows, NoteView, NotesScreen } from './notesui'
 import { searchNotes } from './notes'
 
+/** Smazané seznamy (náhrobky) zůstávají v datech kvůli synchronizaci, v aplikaci se nezobrazují. */
+let visCache: [DB, DB] | undefined
+function visibleDB(db: DB): DB {
+  if (!db.lists.some(l => l.deleted)) return db
+  if (visCache?.[0] !== db) visCache = [db, { ...db, lists: db.lists.filter(l => !l.deleted) }]
+  return visCache[1]
+}
+
 type View = { kind: 'today' } | { kind: 'week' } | { kind: 'lists' } | { kind: 'list'; id: string } | { kind: 'settings' } | { kind: 'calendar' } | { kind: 'search' } | { kind: 'notes' } | { kind: 'note'; id: string; edit?: boolean }
 
 export default function App() {
-  const db = useDB()
+  const db = visibleDB(useDB())
   const [mode, setModeState] = useState<Mode>(() => getPref<Mode>('mode', 'both'))
   const [view, setView] = useState<View>({ kind: 'today' })
   const [openId, setOpenId] = useState<string | null>(null)
@@ -316,8 +324,9 @@ function ListMenu({ list, db }: { list: List; db: DB }) {
 
 function DeleteList({ list }: { list: List }) {
   const [sure, setSure] = useState(false)
+  const svc = list.source === 'gtasks' ? ' Seznam se smaže i v Google Tasks.' : list.source === 'mstodo' ? ' Seznam se smaže i v Microsoft To Do.' : ''
   return sure
-    ? <button className="danger small" onClick={() => actions.deleteList(list.id)}>Opravdu smazat? Úkoly se přesunou do Inboxu.</button>
+    ? <button className="danger small" onClick={() => actions.deleteList(list.id)}>Opravdu smazat? Úkoly se přesunou do Inboxu.{svc}</button>
     : <button className="danger small" onClick={() => setSure(true)}>Smazat seznam</button>
 }
 
