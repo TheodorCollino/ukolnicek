@@ -212,6 +212,9 @@ function groupLists(all: List[]) {
     { title: 'Google Tasks (Gemini)', lists: all.filter(l => l.source === 'gtasks' && !l.group?.trim()) },
     { title: 'Outlook', lists: all.filter(l => l.source === 'mstodo' && !l.group?.trim()) },
   ]
+  // pojistka: seznam, který nespadl do žádné skupiny (např. bez režimu nebo s neznámým zdrojem), se nesmí ztratit
+  const placed = new Set(groups.flatMap(g => g.lists.map(l => l.id)))
+  groups.push({ title: 'Ostatní', lists: all.filter(l => !placed.has(l.id)) })
   return groups.filter(g => g.lists.length)
 }
 
