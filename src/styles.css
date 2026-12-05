@@ -221,7 +221,9 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; font
 .mdots i { width: 6px; height: 6px; border-radius: 50%; }
 .mmore { display: none; font-size: 11px; color: var(--muted); }
 .daylist { padding: 6px; }
-@media (min-width: 900px) { .mcell { min-height: 104px; } .mitems, .mmore { display: flex; } .mdots { display: none; } }
+/* na Macu buňka roste podle obsahu – všechny položky, žádné „+3“ (na telefonu tečky a +N nad 4) */
+@media (max-width: 899px) { .mmore { display: block; padding-left: 4px; } }
+@media (min-width: 900px) { .mcell { min-height: 104px; } .mitems { display: flex; } .mdots, .mmore { display: none; } }
 
 .gantt { padding: 0; overflow: hidden; }
 .gscroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
@@ -313,7 +315,9 @@ body:has(.gitem.moving){cursor:grabbing;user-select:none}
   .main.cal .gantt .gscroll { max-height: calc(100dvh - var(--toph, 120px) - 24px); overflow: auto; }
   .main.cal .gantt .grow-head { position: sticky; top: 0; z-index: 6; background: var(--surface); }
   .main.cal .nodue { top: calc(var(--toph, 120px) + 8px); max-height: calc(100dvh - var(--toph, 120px) - 24px); }
-  .main.cal .weekday .wdhead { position: sticky; top: var(--toph, 120px); z-index: 5; background: var(--surface); }
+  /* karta dne nesmí ořezávat (overflow: hidden z .card), jinak se záhlaví lepí uvnitř karty a skončí uprostřed úkolů */
+  .main.cal .weekday { overflow: visible; }
+  .main.cal .weekday .wdhead { position: sticky; top: var(--toph, 120px); z-index: 5; background: var(--surface); margin: -10px -10px 4px; padding: 10px 14px 6px; border-radius: var(--r-lg) var(--r-lg) 0 0; }
 }
 
 /* tlačítko Uložit v detailu úkolu */
@@ -359,3 +363,8 @@ body:has(.gitem.moving){cursor:grabbing;user-select:none}
 .original iframe { display: block; width: 100%; height: min(78vh, 1000px); border: 0; background: #fff; }
 .pad-s { padding: 8px 14px; margin: 0; }
 .incoming { display: flex; flex-direction: column; gap: 10px; border-color: var(--brand); font-size: 15px; }
+
+/* týdenní pohled: celý název úkolu, zalomený pod sebe místo useknutí */
+.weekday .calchip { align-items: flex-start; }
+.weekday .calchip .ellipsis { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.3; }
+.weekday .calchip .cbox { flex: none; margin-top: 1px; }
