@@ -170,7 +170,9 @@ export function importFeed(db: DB, json: string, fileName = ''): ImportResult & 
     const listExt = `feed:${app}:${f.zakazka_id || (f.seznam?.trim() ? 'seznam:' + f.seznam.trim() : '_ostatni')}`
     const taskMode = REZIM[String(f.rezim ?? '').toLowerCase()]
     // seznam, který už v Úkolníčku je (např. "Osobní" → "🏡OSOBNÍ"), má přednost před novým
-    const own = !f.zakazka_id && f.seznam?.trim() ? findOwnList(db, f.seznam) : undefined
+    const own = (!f.zakazka_id && f.seznam?.trim() ? findOwnList(db, f.seznam) : undefined)
+      // zakázka z jiného zdroje (např. Claude z reMarkablu): stejná zakázka = stejný seznam, ne duplicitní
+      ?? (f.zakazka_id || f.zakazka_nazev?.trim() ? findJobList(db, listExt, f.zakazka_id, f.zakazka_nazev) : undefined)
     const list = own ?? ensureList(db, listName, 'feed', res, listExt, isMailApp(app) || isAssistantApp(app) ? 'both' : f.zakazka_id ? 'work' : (taskMode ?? 'work'))
     const termin = f.termin ? String(f.termin) : ''
     const hasTime = /T\d{2}:\d{2}/.test(termin)
@@ -240,6 +242,15 @@ export function findOwnList(db: DB, name: string): List | undefined {
   const cands = db.lists.filter(l => !l.externalId?.startsWith('feed:') && listKey(l.name) === k)
   // seznamy napojené na Google Tasks / To Do až nakonec (zdrojové úkoly se do služby neposílají)
   return cands.find(l => l.source !== 'gtasks' && l.source !== 'mstodo') ?? cands[0]
+}
+
+/** Seznam zakázky, který už založil jiný zdroj: podle id zakázky (…:z2), jinak podle názvu bez ohledu na diakritiku. */
+export function findJobList(db: DB, listExt: string, id?: string, name?: string): List | undefined {
+  if (db.lists.some(l => l.externalId === listExt)) return undefined
+  const jobs = db.lists.filter(l => l.externalId?.startsWith('feed:') && !l.externalId.includes(':seznam:') && !l.externalId.endsWith(':_ostatni'))
+  if (id) { const byId = jobs.find(l => l.externalId!.endsWith(':' + id)); if (byId) return byId }
+  const k = name ? listKey(name) : ''
+  return k ? jobs.find(l => listKey(l.name) === k) : undefined
 }
 
 function feedFallbackListName(app: string) {
