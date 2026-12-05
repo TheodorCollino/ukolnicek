@@ -15,6 +15,7 @@ import { Connections } from './connections'
 import { CloudCard, signInEverywhere, useCloud } from './cloudui'
 import { NoteRows, NoteView, NotesScreen } from './notesui'
 import { searchNotes } from './notes'
+import { DayInfo } from './dayinfoui'
 
 /** Smazané seznamy (náhrobky) zůstávají v datech kvůli synchronizaci, v aplikaci se nezobrazují. */
 let visCache: [DB, DB] | undefined
@@ -116,6 +117,7 @@ export default function App() {
       <main className={'main' + (view.kind === 'calendar' ? ' cal' : '')}>
         <header className="top" ref={topRef}>
           <div className="topbrand"><span className="logo-collino" role="img" aria-label="collino" />Úkolníček<a className="mailswitch" href={MAILSEARCH_URL} target="hledani-v-poste">✉︎ Pošta</a></div>
+          <DayInfo />
           <div className="mobile-only"><ModeSwitch mode={mode} setMode={setMode} /></div>
           <div className="mobile-only"><SearchBox value={query} onChange={search} /></div>
           {currentList && <button className="back mobile-only" onClick={() => go({ kind: 'lists' })}>‹ Seznamy</button>}
