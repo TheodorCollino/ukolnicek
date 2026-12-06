@@ -47,7 +47,12 @@ export interface Task {
   /** název zdroje pro zobrazení (např. "work-zakazky", "Claude", "Gemini") */
   origin?: string
   assignee?: string
+  /** pravidlo opakování ve tvaru RRULE (jako TickTick), viz repeat.ts */
   repeat?: string
+  /** 'done' = další termín se počítá od dokončení, jinak od termínu */
+  repeatFrom?: 'due' | 'done'
+  /** id prvního úkolu opakované řady (další výskyty mají id <řada>@<datum>) */
+  seriesId?: string
   deleted?: boolean
   /** režim úkolu v seznamu pro oba režimy (Inbox); jinak platí režim seznamu */
   mode?: Mode

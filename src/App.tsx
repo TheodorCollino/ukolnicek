@@ -4,6 +4,8 @@ import { createPortal } from 'react-dom'
 import { DB, List, Mode, Task, INBOX_ID, MODE_ACCENT, MODE_DOT, MODE_LABEL, PRIORITY_COLORS, PRIORITY_LABELS, inMode, taskMode } from './model'
 import { actions, getPref, setPref, useDB, mutate } from './store'
 import { parseQuickAdd } from './parser'
+import { describeRule } from './repeat'
+import { RepeatField } from './repeatui'
 import { Section, dayTitle, dueLabel, listSections, searchSections, sortTasks, todaySections, visibleTasks, weekSections } from './views'
 import { buildDoneFile, feedApps, importFeed, importTickTick, isMailApp } from './importers'
 import { DriveSync, connectDrive, startAutoSync, syncNow } from './drive'
@@ -351,7 +353,7 @@ function QuickAdd({ db, mode, listId, defaultToday, autoFocus, startVoice, onDon
     if (!parsed.title) return
     let due = parsed.due
     if (!due && defaultToday) { due = new Date(); due.setHours(0, 0, 0, 0) }
-    actions.addTask({ title: parsed.title, due: due?.toISOString(), hasTime: parsed.hasTime, priority: parsed.priority, tags: parsed.tags, listId, ...(shared ? { mode: taskMode } : {}) })
+    actions.addTask({ title: parsed.title, due: due?.toISOString(), hasTime: parsed.hasTime, priority: parsed.priority, tags: parsed.tags, ...(parsed.repeat ? { repeat: parsed.repeat } : {}), listId, ...(shared ? { mode: taskMode } : {}) })
     setText('')
     onDone?.()
   }
@@ -383,6 +385,7 @@ function QuickAdd({ db, mode, listId, defaultToday, autoFocus, startVoice, onDon
         <div className="chips">
           {parsed.due && <span className="chip">{dueLabel({ due: parsed.due.toISOString(), hasTime: parsed.hasTime, done: false } as Task)?.text}</span>}
           {text && !parsed.due && defaultToday && <span className="chip">Dnes</span>}
+          {parsed.repeat && <span className="chip"><Icon name="repeat" small />{describeRule(parsed.repeat)}</span>}
           {parsed.priority > 0 && <span className="chip" style={{ color: PRIORITY_COLORS[parsed.priority] }}>{PRIORITY_LABELS[parsed.priority]} priorita</span>}
           {parsed.tags.map(t => <span key={t} className="chip">#{t}</span>)}
           {text && <span className="chip muted">{list?.name}</span>}
@@ -454,6 +457,7 @@ function TaskRow({ t, db, showList, showMode, onOpen, active }: { t: Task; db: D
         <span className={'rowtitle' + (t.title.trim() ? '' : ' untitled')}>{t.title.trim() || '(bez názvu)'}</span>
         <span className="meta">
           {due && <span className={'due ' + due.tone}>{due.text}</span>}
+          {t.repeat && <span className="rep" title={describeRule(t.repeat, t.repeatFrom === 'done')} aria-label={'Opakuje se: ' + describeRule(t.repeat)}><Icon name="repeat" small /></span>}
           {showList && list && <span className="ellipsis">{showMode && <span className="dot sm" style={{ background: MODE_DOT[list.mode] }} title={MODE_LABEL[list.mode]} />}{list.name}</span>}
           {subs.length > 0 && <span>{subs.filter(s => s.done).length}/{subs.length}</span>}
           {t.notes && <span aria-label="má poznámku">✎</span>}
@@ -517,6 +521,7 @@ function TaskDetail({ task, db, onClose }: { task: Task; db: DB; onClose: () => 
             <span className="inline"><input type="date" value={dateVal} onChange={e => setDue(e.target.value, timeVal)} />
               <input type="time" value={timeVal} onChange={e => setDue(dateVal || toDateInput(new Date()), e.target.value)} aria-label="Čas" /></span>
           </label>
+          {task.source !== 'feed' && !task.parentId && <RepeatField task={task} />}
           <label className="field"><span>Priorita</span>
             <select value={task.priority} onChange={e => actions.updateTask(task.id, { priority: Number(e.target.value) })}>
               {PRIORITY_LABELS.map((l, i) => <option key={i} value={i}>{l}</option>)}
@@ -1029,9 +1034,9 @@ function download(name: string, text: string) {
   a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 
-type IconName = 'sun' | 'week' | 'list' | 'gear' | 'tick' | 'mic' | 'cal' | 'note'
-function Icon({ name }: { name: IconName }) {
-  const p = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true }
+type IconName = 'sun' | 'week' | 'list' | 'gear' | 'tick' | 'mic' | 'cal' | 'repeat' | 'note'
+function Icon({ name, small }: { name: IconName; small?: boolean }) {
+  const p = { width: small ? 13 : 20, height: small ? 13 : 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true }
   switch (name) {
     case 'sun': return <svg {...p}><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
     case 'week': return <svg {...p}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4M10 14h4l-2 4" /></svg>
@@ -1040,6 +1045,7 @@ function Icon({ name }: { name: IconName }) {
     case 'cal': return <svg {...p}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /><circle cx="8" cy="15" r="1" /><circle cx="12" cy="15" r="1" /><circle cx="16" cy="15" r="1" /></svg>
     case 'note': return <svg {...p}><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><path d="M14 3v6h6M8 13h8M8 17h5" /></svg>
     case 'mic': return <svg {...p}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6" /></svg>
+    case 'repeat': return <svg {...p}><path d="M17 2l4 4-4 4" /><path d="M3 11V9a3 3 0 0 1 3-3h15" /><path d="M7 22l-4-4 4-4" /><path d="M21 13v2a3 3 0 0 1-3 3H3" /></svg>
     case 'tick': return <svg {...p} width={14} height={14} strokeWidth={3}><path d="M5 12l5 5 9-10" /></svg>
   }
 }

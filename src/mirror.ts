@@ -1,5 +1,6 @@
 import { DB, INBOX_ID, List, MODE_LABEL, Task, taskMode } from './model'
 import { newTask } from './importers'
+import { describeRule } from './repeat'
 
 /*
  * Zrcadlo do Google Tasks, aby úkoly našlo i Gemini v telefonu.
@@ -37,7 +38,7 @@ export function mirrorBody(t: Task, db: DB) {
   const time = t.due && t.hasTime ? new Date(t.due).toLocaleTimeString('cs-CZ', { hour: 'numeric', minute: '2-digit' }) : ''
   const info = [
     mode === 'both' ? 'Osobní i pracovní' : MODE_LABEL[mode],
-    list?.name, time && 'v ' + time, t.origin, t.tags.length ? t.tags.map(x => '#' + x).join(' ') : '',
+    list?.name, time && 'v ' + time, t.repeat && !t.done ? '🔁 ' + describeRule(t.repeat, t.repeatFrom === 'done') : '', t.origin, t.tags.length ? t.tags.map(x => '#' + x).join(' ') : '',
   ].filter(Boolean).join(' · ')
   return {
     title: t.title,
