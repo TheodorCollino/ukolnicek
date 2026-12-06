@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-/** Vzhled: Podle systému / Světlý / Tmavý. Volba se pamatuje jen v tomto zařízení. */
+/** Vzhled: Systém / Světlý / Tmavý. Volba se pamatuje jen v tomto zařízení. */
 export type ThemePref = 'system' | 'light' | 'dark'
 const KEY = 'collino-theme'
 const mq = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null
@@ -30,7 +30,7 @@ export function initTheme() {
   window.addEventListener('storage', e => { if (e.key === KEY) applyTheme() })
 }
 
-const OPTS: [ThemePref, string][] = [['system', 'Podle systému'], ['light', 'Světlý'], ['dark', 'Tmavý']]
+const OPTS: [ThemePref, string][] = [['system', 'Systém'], ['light', 'Světlý'], ['dark', 'Tmavý']]
 
 export function ThemeCard() {
   const [p, setP] = useState<ThemePref>(getThemePref)
@@ -43,7 +43,7 @@ export function ThemeCard() {
           <button key={v} type="button" className={p === v ? 'on' : ''} aria-pressed={p === v} onClick={() => setP(v)}>{label}</button>
         ))}
       </div>
-      <p className="muted">Podle systému se řídí nastavením telefonu nebo počítače. Volba platí jen v tomto zařízení.</p>
+      <p className="muted">Systém se řídí nastavením telefonu nebo počítače. Volba platí jen v tomto zařízení.</p>
     </section>
   )
 }
