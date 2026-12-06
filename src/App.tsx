@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ThemeCard } from './theme'
 import { createPortal } from 'react-dom'
 import { DB, List, Mode, Task, INBOX_ID, MODE_ACCENT, MODE_DOT, MODE_LABEL, PRIORITY_COLORS, PRIORITY_LABELS, inMode, taskMode } from './model'
 import { actions, getPref, setPref, useDB, mutate } from './store'
@@ -577,6 +578,7 @@ function Settings({ db }: { db: DB }) {
   const apps = feedApps(db)
   return (
     <div className="stack settings">
+      <ThemeCard />
       <CloudCard />
       <DriveSync onMessage={setMsg} />
       <Connections onMessage={setMsg} />

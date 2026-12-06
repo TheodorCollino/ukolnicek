@@ -4,6 +4,9 @@ import App from './App'
 import './styles.css'
 import { initFoldableCards } from './fold'
 import { initCloud } from './cloud'
+import { initTheme } from './theme'
+
+initTheme()
 
 import { handleMsAuthReturn, isMsAuthReturn, msInit } from './microsoft'
 
