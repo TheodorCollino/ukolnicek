@@ -1,15 +1,15 @@
 :root {
   --r-sm: 4px; --r: 6px; --r-lg: 8px; /* hranatější vzhled jako Work a Resort Letná */
-  --bg: #F5F6F8; --surface: #FFFFFF; --text: #1C1F24; --muted: #5F6670; --line: #E8EAEE;
+  --bg: #F5F6F8; --surface: #FFFFFF; --text: #1C1F24; --muted: #5F6670; --line: #E8EAEE; --btn-line: #B4BBC7;
   --soft: #EEF0F3; --red: #C5221F; --accent: #2F5FD0; --danger: #B3261E;
   --brand: #1B1F3A; --navy: #1B1F3A; --btn: #1B1F3A; --seg-on-bg: #1B1F3A; --seg-on-fg: #FFFFFF; --personal: #2F5FD0; --work: #0E7C66; --shared: #7A828D; --p0: #8A9099; --p1: #2F5FD0; --p2: #D97706; --p3: #C5221F; --done: #A9AEB6;
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, system-ui, sans-serif;
   -webkit-text-size-adjust: 100%;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { --bg: #0A0D14; --surface: #111521; --text: #F1F3F6; --muted: #9AA3B2; --line: #232A3A; --soft: #1B2131; --red: #FF6B61; --danger: #FF6B61; --brand: #8D97E0; --btn: #22305E; --seg-on-bg: #F1F3F6; --seg-on-fg: #0A0D14; --personal: #7FA2F5; --work: #3FBF9F; --shared: #9AA2AD; --p0: #8A9099; --p1: #7FA2F5; --p2: #F5A524; --p3: #FF6B61; --done: #5F6670; color-scheme: dark; }
+  :root:not([data-theme="light"]) { --bg: #0A0D14; --surface: #111521; --text: #F1F3F6; --muted: #9AA3B2; --line: #232A3A; --btn-line: #4A5570; --soft: #1B2131; --red: #FF6B61; --danger: #FF6B61; --brand: #8D97E0; --btn: #22305E; --seg-on-bg: #F1F3F6; --seg-on-fg: #0A0D14; --personal: #7FA2F5; --work: #3FBF9F; --shared: #9AA2AD; --p0: #8A9099; --p1: #7FA2F5; --p2: #F5A524; --p3: #FF6B61; --done: #5F6670; color-scheme: dark; }
 }
-:root[data-theme="dark"] { --bg: #0A0D14; --surface: #111521; --text: #F1F3F6; --muted: #9AA3B2; --line: #232A3A; --soft: #1B2131; --red: #FF6B61; --danger: #FF6B61; --brand: #8D97E0; --btn: #22305E; --seg-on-bg: #F1F3F6; --seg-on-fg: #0A0D14; --personal: #7FA2F5; --work: #3FBF9F; --shared: #9AA2AD; --p0: #8A9099; --p1: #7FA2F5; --p2: #F5A524; --p3: #FF6B61; --done: #5F6670; color-scheme: dark; }
+:root[data-theme="dark"] { --bg: #0A0D14; --surface: #111521; --text: #F1F3F6; --muted: #9AA3B2; --line: #232A3A; --btn-line: #4A5570; --soft: #1B2131; --red: #FF6B61; --danger: #FF6B61; --brand: #8D97E0; --btn: #22305E; --seg-on-bg: #F1F3F6; --seg-on-fg: #0A0D14; --personal: #7FA2F5; --work: #3FBF9F; --shared: #9AA2AD; --p0: #8A9099; --p1: #7FA2F5; --p2: #F5A524; --p3: #FF6B61; --done: #5F6670; color-scheme: dark; }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
 body { font-size: 16px; line-height: 1.35; }
@@ -36,7 +36,7 @@ h3 { margin: 0 0 6px; font-size: 17px; }
 .back { color: var(--accent); align-self: flex-start; padding: 6px 0; font-size: 16px; }
 
 .seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.seg button { height: 42px; border-radius: var(--r); font-size: 16px; font-weight: 600; color: var(--text); background: var(--surface); border: 1px solid var(--line); }
+.seg button { height: 42px; border-radius: var(--r); font-size: 16px; font-weight: 600; color: var(--text); background: var(--surface); border: 1px solid var(--btn-line); }
 .seg button.on { background: var(--seg-on-bg); color: var(--seg-on-fg) !important; border-color: var(--seg-on-bg); }
 
 .card { background: var(--surface); border-radius: var(--r-lg); overflow: hidden; border: 1px solid var(--line); }
@@ -137,7 +137,7 @@ button.danger.small { background: var(--soft); }
 button.create { display: inline-flex; align-items: center; gap: 8px; min-height: 52px; padding: 0 20px; border-radius: var(--r); font-size: 17px; box-shadow: 0 6px 18px rgba(10, 13, 20, .35); }
 button.create span { font-size: 24px; line-height: 1; }
 .mic { width: 40px; height: 40px; flex: none; border-radius: var(--r); display: inline-flex; align-items: center; justify-content: center; color: var(--accent); }
-.mic.big { width: 52px; height: 52px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(20, 40, 90, .18); }
+.mic.big { width: 52px; height: 52px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--btn-line); box-shadow: 0 6px 18px rgba(20, 40, 90, .18); }
 .mic.on { background: var(--red); color: #fff; animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { transform: scale(1.08); } }
 @media (prefers-reduced-motion: reduce) { .mic.on { animation: none; } }
@@ -180,7 +180,7 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; font
 .seg.calswitch { display: flex; gap: 6px; flex: 0 0 auto; }
 .seg.calswitch button { height: 34px; padding: 0 14px; font-size: 14px; border-radius: var(--r); }
 .calnav { display: flex; align-items: center; gap: 6px; margin: 4px 0 12px; }
-.navbtn { height: 34px; min-width: 34px; padding: 0 10px; border-radius: var(--r); border: 1px solid var(--line); background: var(--surface); color: var(--text); font-size: 18px; font-weight: 600; }
+.navbtn { height: 34px; min-width: 34px; padding: 0 10px; border-radius: var(--r); border: 1px solid var(--btn-line); background: var(--surface); color: var(--text); font-size: 18px; font-weight: 600; }
 .navbtn.today { font-size: 14px; }
 .caltitle { margin-left: 8px; font-weight: 700; font-size: 16px; }
 .calchip { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 6px 8px; border-radius: var(--r-sm); background: transparent; border: 0; color: var(--text); text-align: left; font-size: 14px; text-decoration: none; }
@@ -247,7 +247,7 @@ input[type="file"]::file-selector-button { font: inherit; font-weight: 600; font
 a.btnlink { display: inline-flex; align-items: center; background: var(--btn); color: #fff; border-radius: var(--r); padding: 0 14px; min-height: 34px; font-weight: 600; font-size: 14px; text-decoration: none; }
 a.navitem { color: var(--text); text-decoration: none; }
 .navemoji { width: 18px; text-align: center; font-size: 16px; }
-.mailswitch { margin-left: auto; font-size: 14px; font-weight: 600; color: var(--text); text-decoration: none; border: 1px solid var(--line); background: var(--surface); border-radius: var(--r); padding: 5px 12px; }
+.mailswitch { margin-left: auto; font-size: 14px; font-weight: 600; color: var(--text); text-decoration: none; border: 1px solid var(--btn-line); background: var(--surface); border-radius: var(--r); padding: 5px 12px; }
 .content.wide { max-width: none; }
 .calnav-slot { flex: 1; min-width: 0; display: flex; padding-left: 24px; }
 .calnav-slot .calnav { margin: 0; }
