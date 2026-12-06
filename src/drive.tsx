@@ -24,7 +24,7 @@ const DATA_FILE = 'ukolnicek-data.json'
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive'
 export const TASKS_SCOPE = 'https://www.googleapis.com/auth/tasks'
 export const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly'
-const scopes = () => DRIVE_SCOPE + (getPref('gtasks-connected', false) ? ' ' + TASKS_SCOPE : '') + (getPref('gmail-connected', false) ? ' ' + GMAIL_SCOPE : '') + (getPref('cal-connected', false) ? ' https://www.googleapis.com/auth/calendar.readonly' : '')
+const scopes = () => DRIVE_SCOPE + (getPref('gtasks-connected', false) ? ' ' + TASKS_SCOPE : '') + (getPref('gmail-connected', false) ? ' ' + GMAIL_SCOPE : '') + (getPref('cal-connected', false) ? ' https://www.googleapis.com/auth/calendar.readonly' : '') + (getPref('cal-write', false) ? ' https://www.googleapis.com/auth/calendar.events' : '')
 const API = 'https://www.googleapis.com/drive/v3'
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3'
 
