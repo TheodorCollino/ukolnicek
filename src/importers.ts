@@ -207,7 +207,8 @@ export function importFeed(db: DB, json: string, fileName = ''): ImportResult & 
       if (JSON.stringify(t) !== before) { t.updatedAt = now(); res.updated++ }
     } else {
       if (f.stav === 'smazano') continue
-      const nt = newTask({ ...fields, done: remoteDone, doneAt: remoteDone ? now() : undefined, source: 'feed', externalId: ext })
+      // id odvozené ze zdroje: když stejný soubor naimportují dvě zařízení dřív, než se potkají v cloudu, vznikne jeden úkol, ne dva
+      const nt = newTask({ ...fields, id: stableId(ext), done: remoteDone, doneAt: remoteDone ? now() : undefined, source: 'feed', externalId: ext })
       db.tasks.push(nt); byExt.set(ext, nt); res.added++
     }
   }
@@ -268,6 +269,18 @@ function localDateIso(ymd: string): string | undefined {
 
 /* ---------- pomocníci ---------- */
 
+/** Stálé id podle klíče zdroje (stejné na všech zařízeních), 53bitový otisk cyrb53. */
+export function stableId(key: string): string {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57
+  for (let i = 0; i < key.length; i++) {
+    const c = key.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return 'x' + (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)
+}
+
 const PALETTE = ['#2F5FD0', '#0E7C66', '#B45309', '#7A4FD6', '#C2410C', '#0F6CBD', '#9D174D', '#4B4FC4']
 
 function ensureList(db: DB, name: string, source: List['source'], res: { lists: number }, externalId?: string, mode?: Mode): List {
@@ -282,7 +295,7 @@ function ensureList(db: DB, name: string, source: List['source'], res: { lists: 
     return found
   }
   const list: List = {
-    id: uid(), name, color: PALETTE[db.lists.length % PALETTE.length],
+    id: externalId?.startsWith('feed:') ? stableId(externalId) : uid(), name, color: PALETTE[db.lists.length % PALETTE.length],
     mode: mode ?? guessMode(name), source, externalId, order: db.lists.length, updatedAt: now(),
   }
   db.lists.push(list); res.lists++
