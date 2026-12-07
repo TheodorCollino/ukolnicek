@@ -12,7 +12,7 @@ import { DriveSync, connectDrive, startAutoSync, syncNow } from './drive'
 import { GOOGLE_CLIENT_ID, MAILSEARCH_URL } from './config'
 import { MAIL_LIST_ID } from './gmail'
 import { dedupeEvents, norm } from './dedupe'
-import { CALENDAR_SCOPE, CalData, cachedCalendar, calModes, eventsOnDay, fetchCalendar, setCalMode } from './calendar'
+import { CALENDAR_SCOPE, CALENDAR_WRITE_SCOPE, CalData, CalEvent, CalInfo, EventDraft, cachedCalendar, calModes, canWriteCalendar, createEvent, defaultCalendar, deleteEvent, eventsOnDay, fetchCalendar, setCalMode, setDefaultCalendar, shiftDays, updateEvent } from './calendar'
 import { getToken } from './drive'
 import { Connections } from './connections'
 import { CloudCard, signInEverywhere, useCloud } from './cloudui'
@@ -653,7 +653,7 @@ function CalSwitch({ value, onChange }: { value: CalView; onChange: (v: CalView)
   )
 }
 
-interface CalItem { key: string; calId?: string; title: string; start: Date; end: Date; allDay: boolean; color: string; time?: string; link?: string; task?: Task; sub?: string }
+interface CalItem { key: string; calId?: string; title: string; start: Date; end: Date; allDay: boolean; color: string; time?: string; link?: string; task?: Task; sub?: string; ev?: CalEvent }
 
 const DAY = 864e5
 const sod = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x }
@@ -736,17 +736,54 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
     if (!covered) load(addDays(from, -7), addDays(to, 35))
   }, [on, from.getTime(), to.getTime()])
   const connect = async () => {
-    try { await getToken(true, CALENDAR_SCOPE); setPref('cal-connected', true); force(x => x + 1); setState('Načítám…'); await load() }
+    try { await getToken(true, CALENDAR_SCOPE + ' ' + CALENDAR_WRITE_SCOPE); setPref('cal-connected', true); setPref('cal-write', true); force(x => x + 1); setState('Načítám…'); await load() }
     catch (e) { setState('Chyba: ' + (e as Error).message) }
+  }
+  const canWrite = on && canWriteCalendar()
+  const allowWrite = async () => {
+    try { await getToken(true, CALENDAR_WRITE_SCOPE); setPref('cal-write', true); force(x => x + 1); setState('Načítám…'); await load(addDays(from, -7), addDays(to, 35)) }
+    catch (e) { setState('Chyba: ' + (e as Error).message) }
+  }
+
+  // zápis do Google Kalendáře: hned se ukáže změna, pak se odešle do Googlu a načte znovu
+  const [edit, setEdit] = useState<{ ev?: CalEvent; day?: Date } | null>(null)
+  const putLocal = (fn: (evs: CalEvent[]) => CalEvent[]) => setData(d => { if (!d) return d; const nd = { ...d, events: fn(d.events) }; setPref('cal-cache', nd); return nd })
+  const reload = () => load(addDays(from, -7), addDays(to, 35))
+  const writeEv = async (job: () => Promise<unknown>, okMsg = '') => {
+    setState('Ukládám do Google Kalendáře…')
+    try { await job(); setState(okMsg); reload() }
+    catch (e) { setState('Změnu se nepodařilo uložit do Google Kalendáře: ' + (e as Error).message); reload() }
+  }
+  const saveEvent = (draft: EventDraft, calId: string, ev?: CalEvent) => {
+    const tmp: CalEvent = { id: 'tmp:' + Date.now(), calId, title: draft.title.trim() || '(bez názvu)', start: draft.start.toISOString(), end: draft.end.toISOString(), allDay: draft.allDay, location: draft.location, description: draft.description, color: '#1A73E8', writable: false }
+    if (ev) {
+      putLocal(evs => evs.map(e => e.id === ev.id ? { ...e, ...tmp, id: e.id, gid: e.gid, link: e.link, writable: true } : e))
+      writeEv(() => updateEvent(ev, draft, calId))
+    } else {
+      putLocal(evs => [...evs, tmp])
+      writeEv(() => createEvent(calId, draft))
+    }
+  }
+  const removeEvent = (ev: CalEvent) => { putLocal(evs => evs.filter(e => e.id !== ev.id)); writeEv(() => deleteEvent(ev)) }
+  const moveEvent = (ev: CalEvent, days: number) => {
+    if (!days || !ev.writable || !canWrite) return
+    const d = shiftDays(ev, days)
+    putLocal(evs => evs.map(e => e.id === ev.id ? { ...e, start: d.start.toISOString(), end: d.end.toISOString() } : e))
+    writeEv(() => updateEvent(ev, d))
+  }
+  const newEventDay = () => {
+    if (view === 'month') { const [y, m, dd] = picked.split('-').map(Number); return new Date(y, m - 1, dd) }
+    return today >= from && today < to ? today : from
   }
 
   const modes = calModes()
   const time = (d: Date) => d.toLocaleTimeString('cs-CZ', { hour: 'numeric', minute: '2-digit' })
   const listName = (t: Task) => db.lists.find(l => l.id === t.listId)?.name
   const items: CalItem[] = [
-    ...dedupeEvents((data?.events ?? []).filter(e => inMode(modes[e.calId] ?? 'both', mode))).map(e => {
+    // při duplicitě (stejná událost v odebíraném i vlastním kalendáři) zůstane ta, kterou jde upravit
+    ...dedupeEvents((data?.events ?? []).filter(e => inMode(modes[e.calId] ?? 'both', mode)).sort((a, b) => Number(!!b.writable) - Number(!!a.writable))).map(e => {
       const s = new Date(e.start), en = new Date(e.end)
-      return { key: 'e' + e.id, calId: e.calId, title: e.title, start: s, end: en, allDay: e.allDay, color: MODE_DOT[modes[e.calId] ?? 'both'], time: e.allDay ? undefined : time(s), link: e.link, sub: e.location }
+      return { key: 'e' + e.id, calId: e.calId, title: e.title, start: s, end: en, allDay: e.allDay, color: MODE_DOT[modes[e.calId] ?? 'both'], time: e.allDay ? undefined : time(s), link: e.link, sub: e.location, ev: e }
     }),
     ...tasks.filter(t => t.due && !t.parentId && !(hideDone && t.done)).map(t => {
       const s = new Date(t.due!)
@@ -769,7 +806,11 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
   )
   const Chip = ({ x }: { x: CalItem }) => x.task
     ? <div className={'calchip task' + (openId === x.task.id ? ' active' : '') + (x.task.done ? ' done' : '')} onClick={() => onOpen(x.task!.id)} role="button" tabIndex={0}><Box t={x.task} color={x.color} />{x.time && <b>{x.time}</b>}<span className="ellipsis">{x.title}</span></div>
-    : <a className="calchip ev" href={x.link} target="_blank" rel="noreferrer" style={{ borderLeftColor: x.color }}>{x.time ? <b>{x.time}</b> : <b>celý den</b>}<span className="ellipsis">{x.title}</span></a>
+    : <div className={'calchip ev' + (x.ev?.writable && canWrite ? '' : ' ro')} role="button" tabIndex={0} style={{ borderLeftColor: x.color }}
+        onClick={() => x.ev && setEdit({ ev: x.ev })} onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && x.ev) { e.preventDefault(); setEdit({ ev: x.ev }) } }}
+        draggable={!!(x.ev?.writable && canWrite)} onMouseDown={e => { if (x.ev?.writable && canWrite) e.stopPropagation() }}
+        onDragStart={e => { e.dataTransfer.setData('text/x-udalost', x.ev!.id); e.dataTransfer.effectAllowed = 'move' }}
+        title={x.ev?.writable && canWrite ? x.title + ' (přetažením přesuneš na jiný den)' : x.title}>{x.time ? <b>{x.time}</b> : <b>celý den</b>}<span className="ellipsis">{x.title}</span></div>
 
   const title = view === 'month'
     ? cap(monthRef.toLocaleDateString('cs-CZ', { month: 'long', year: 'numeric' }))
@@ -792,9 +833,14 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
   const noDue = sortTasks(tasks.filter(t => !t.due && !t.done && !t.parentId))
   const setDay = (id: string, d: Date) => actions.updateTask(id, { due: sod(d).toISOString(), hasTime: false })
   const dropOn = (d: Date) => ({
-    onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes('text/x-ukol')) { e.preventDefault(); (e.currentTarget as HTMLElement).classList.add('dropover') } },
+    onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes('text/x-ukol') || e.dataTransfer.types.includes('text/x-udalost')) { e.preventDefault(); (e.currentTarget as HTMLElement).classList.add('dropover') } },
     onDragLeave: (e: React.DragEvent) => (e.currentTarget as HTMLElement).classList.remove('dropover'),
-    onDrop: (e: React.DragEvent) => { (e.currentTarget as HTMLElement).classList.remove('dropover'); const id = e.dataTransfer.getData('text/x-ukol'); if (id) { e.preventDefault(); setDay(id, d) } },
+    onDrop: (e: React.DragEvent) => {
+      (e.currentTarget as HTMLElement).classList.remove('dropover')
+      const id = e.dataTransfer.getData('text/x-ukol'); if (id) { e.preventDefault(); setDay(id, d); return }
+      const ev = data?.events.find(x => x.id === e.dataTransfer.getData('text/x-udalost'))
+      if (ev) { e.preventDefault(); moveEvent(ev, Math.round((sod(d).getTime() - sod(new Date(ev.start)).getTime()) / DAY)) }
+    },
   })
   const dropGantt = {
     onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes('text/x-ukol')) e.preventDefault() },
@@ -812,6 +858,7 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
       <button className="navbtn today" onClick={() => { setOffset(0); setPicked(toDateInput(new Date())) }}>Dnes</button>
       <button className="navbtn" onClick={() => setOffset(offset + 1)} aria-label="Další">›</button>
       <span className="caltitle">{title}</span>
+      {canWrite && <button className="navbtn addev" onClick={() => setEdit({ day: newEventDay() })} title="Nová událost v Google Kalendáři">+ Událost</button>}
       <button className={'navbtn hidedone' + (hideDone ? ' on' : '')} aria-pressed={hideDone} onClick={() => setHideDone(!hideDone)} title="Skrýt dokončené úkoly">{hideDone ? '✓ ' : ''}Skrýt dokončené</button>
     </div>
   )
@@ -820,10 +867,19 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
       {!on && (
         <section className="card pad">
           <h3>Připojit Google Kalendář</h3>
-          <p className="muted">Kalendář se jen zobrazuje, Úkolníček v něm nic nemění. Ukáže i kalendáře, které v Google Kalendáři odebíráš, třeba ten z Outlooku. I bez připojení tu vidíš úkoly s termínem.</p>
+          <p className="muted">Události z Google Kalendáře uvidíš tady a můžeš je i vytvářet, upravovat, přesouvat a mazat, změny se hned propíšou do Googlu. Ukáže i kalendáře, které v Google Kalendáři odebíráš, třeba ten z Outlooku (ty jsou jen pro čtení). I bez připojení tu vidíš úkoly s termínem.</p>
           <div className="chips"><button className="primary small" onClick={connect}>Připojit kalendář</button></div>
         </section>
       )}
+      {on && !canWrite && (
+        <section className="card pad">
+          <h3>Upravovat kalendář z Úkolníčku</h3>
+          <p className="muted">Úkolníček teď umí události v Google Kalendáři i vytvářet, upravovat, přesouvat a mazat. Aby to šlo, přihlas se ke Googlu znovu a povol úpravy kalendáře.</p>
+          <div className="chips"><button className="primary small" onClick={allowWrite}>Povolit úpravy kalendáře</button></div>
+        </section>
+      )}
+      {edit && data && <EventEditor ev={edit.ev} day={edit.day} calendars={data.calendars} canWrite={canWrite} onClose={() => setEdit(null)}
+        onSave={(d, calId) => { saveEvent(d, calId, edit.ev); setEdit(null) }} onDelete={() => { if (edit.ev) removeEvent(edit.ev); setEdit(null) }} />}
       {state && <p className="muted" role="status">{state}</p>}
 
       {navSlot ? createPortal(calnav, navSlot) : calnav}
@@ -838,7 +894,7 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
             const its = onDay(d)
             return (
               <section key={d.toISOString()} className={'weekday card' + (sameDay(d, today) ? ' istoday' : '')} {...dropOn(d)}>
-                <div className="wdhead"><span>{WD[(d.getDay() + 6) % 7]}</span><b>{d.getDate()}. {d.getMonth() + 1}.</b></div>
+                <div className="wdhead"><span>{WD[(d.getDay() + 6) % 7]}</span><b>{d.getDate()}. {d.getMonth() + 1}.</b>{canWrite && <button className="wdadd" onClick={() => setEdit({ day: d })} aria-label={`Nová událost ${d.getDate()}. ${d.getMonth() + 1}.`} title="Nová událost">+</button>}</div>
                 {its.length ? its.map(x => <Chip key={x.key} x={x} />) : <span className="muted small-text">Volno</span>}
               </section>
             )
@@ -870,7 +926,7 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
           const its = onDay(d)
           return (
             <section className="section">
-              <div className="sectitle"><span>{cap(d.toLocaleDateString('cs-CZ', { weekday: 'long', day: 'numeric', month: 'long' }))}</span><span className="muted">{its.length || ''}</span></div>
+              <div className="sectitle"><span>{cap(d.toLocaleDateString('cs-CZ', { weekday: 'long', day: 'numeric', month: 'long' }))}</span><span className="muted">{its.length || ''}{canWrite && <button className="linkbtn" onClick={() => setEdit({ day: d })}> + Událost</button>}</span></div>
               <div className="card daylist">{its.length ? its.map(x => <Chip key={x.key} x={x} />) : <div className="empty">Volno</div>}</div>
             </section>
           )
@@ -900,11 +956,13 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
                 const s = x.task ? sod(x.start) : (x.start < from ? from : x.start)
                 const e = x.task ? addDays(sod(x.start), 1) : (x.end > to ? to : (x.allDay ? x.end : new Date(Math.max(x.end.getTime(), s.getTime() + DAY / 2))))
                 const left = pos(s), width = Math.max(pos(e) - left, 100 / days)
-                const dd = x.task && drag?.id === x.task.id ? drag.d : 0
+                const dragId = x.task?.id ?? x.ev?.id
+                const movable = !!x.task || !!(x.ev?.writable && canWrite)
+                const dd = dragId && drag?.id === dragId ? drag.d : 0
                 const startDrag = (ev: React.PointerEvent<HTMLButtonElement>) => {
-                  if (ev.pointerType !== 'mouse' || ev.button !== 0 || !x.task) return
+                  if (ev.pointerType !== 'mouse' || ev.button !== 0 || !movable || !dragId) return
                   if ((ev.target as HTMLElement).closest('.cbox')) return
-                  const id = x.task.id, due = x.task.due!, x0 = ev.clientX
+                  const id = dragId, x0 = ev.clientX
                   const w = ev.currentTarget.getBoundingClientRect().width / days
                   dragMoved.current = false
                   let cur = 0
@@ -916,15 +974,15 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
                   const up = () => {
                     window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up)
                     setDrag(null)
-                    if (cur !== 0) {
-                      const nd = new Date(due); nd.setDate(nd.getDate() + cur)
+                    if (cur !== 0 && x.task) {
+                      const nd = new Date(x.task.due!); nd.setDate(nd.getDate() + cur)
                       actions.updateTask(id, { due: nd.toISOString() })
-                    }
+                    } else if (cur !== 0 && x.ev) moveEvent(x.ev, cur)
                   }
                   window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
                 }
                 return (
-                  <div key={x.key} className={'grow' + (dd || (drag && drag.id === x.task?.id) ? ' dragrow' : '')}>
+                  <div key={x.key} className={'grow' + (dd || (drag && drag.id === dragId) ? ' dragrow' : '')}>
                     <div className={'gwhen' + (dd ? ' moving' : '')}>{(() => {
                       const fd = (d: Date) => `${WD[(d.getDay() + 6) % 7].toLowerCase()} ${d.getDate()}. ${d.getMonth() + 1}.`
                       const a = dd ? addDays(x.start, dd) : x.start
@@ -942,13 +1000,17 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
                           ? <span className="gbox" style={{ left: `calc(${left + width / 2}% - 8px)` }}><Box t={x.task} color={x.color} /></span>
                           : <span className="gbar" style={{ left: left + '%', width: width + '%', background: x.color }} />
                         const nd = dd ? addDays(sod(x.start), dd) : null
+                        const evTitle = x.title + (movable ? ' (přetažením změníš termín)' : ' (jen pro čtení)')
                         const label = <span className={'gtext' + (flip ? ' flip' : '') + (x.task?.done ? ' done' : '')} style={style}>{nd && <b className="gnew">→ {nd.getDate()}. {nd.getMonth() + 1}. </b>}{x.title}</span>
                         return x.task
                           ? <button className={'gitem task' + (dd ? ' moving' : '')} style={dd ? { transform: `translateX(${dd * 100 / days}%)` } : undefined}
                               onPointerDown={startDrag}
                               onClick={() => { if (dragMoved.current) { dragMoved.current = false; return } onOpen(x.task!.id) }}
                               title={x.title + ' (přetažením změníš termín)'}>{bar}{label}</button>
-                          : <a className="gitem" href={x.link} target="_blank" rel="noreferrer" title={x.title}>{bar}{label}</a>
+                          : <button className={'gitem' + (dd ? ' moving' : '')} style={dd ? { transform: `translateX(${dd * 100 / days}%)` } : undefined}
+                              onPointerDown={startDrag}
+                              onClick={() => { if (dragMoved.current) { dragMoved.current = false; return } if (x.ev) setEdit({ ev: x.ev }) }}
+                              title={evTitle}>{bar}{label}</button>
                       })()}
                     </div>
                   </div>
@@ -988,9 +1050,16 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
       {on && data && (
         <section className="card pad">
           <h3>Kalendáře a režimy</h3>
-          <p className="muted">U každého kalendáře nastav, ve kterém režimu se má ukazovat a jestli se jeho události mají ukazovat v Ganttu.</p>
+          <p className="muted">U každého kalendáře nastav, ve kterém režimu se má ukazovat a jestli se jeho události mají ukazovat v Ganttu. Odebírané kalendáře (třeba z Outlooku) jsou jen pro čtení.</p>
+          {canWrite && data.calendars.some(c => c.writable) && (
+            <div className="field"><span>Nové události ukládat do</span>
+              <select value={defaultCalendar(data.calendars)?.id ?? ''} onChange={e => { setDefaultCalendar(e.target.value); force(x => x + 1) }}>
+                {data.calendars.filter(c => c.writable).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </div>
+          )}
           {data.calendars.map(c => (
-            <div className="field" key={c.id}><span><span className="dot" style={{ background: MODE_DOT[modes[c.id] ?? 'both'] }} /> {c.name}</span>
+            <div className="field" key={c.id}><span><span className="dot" style={{ background: MODE_DOT[modes[c.id] ?? 'both'] }} /> {c.name}{c.writable === false && <span className="muted small-text"> · jen pro čtení</span>}</span>
               <span className="calopts"><label className="check"><input type="checkbox" checked={!ganttHiddenCals.includes(c.id)} onChange={e => setGanttHiddenCals(e.target.checked ? ganttHiddenCals.filter(x => x !== c.id) : [...ganttHiddenCals, c.id])} /> V Ganttu</label>
               <select value={modes[c.id] ?? 'both'} onChange={e => { setCalMode(c.id, e.target.value as Mode); force(x => x + 1) }}>
                 <option value="both">Oba režimy</option><option value="personal">Osobní</option><option value="work">Pracovní</option>
@@ -1002,6 +1071,91 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
         </section>
       )}
     </>
+  )
+}
+
+/** Detail události z Google Kalendáře: nová, úprava, smazání. Nezapisovatelné jen ukáže. */
+function EventEditor({ ev, day, calendars, canWrite, onSave, onDelete, onClose }: {
+  ev?: CalEvent; day?: Date; calendars: CalInfo[]; canWrite: boolean
+  onSave: (d: EventDraft, calId: string) => void; onDelete: () => void; onClose: () => void
+}) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
+  }, [onClose])
+  const writable = calendars.filter(c => c.writable)
+  const cal = ev ? calendars.find(c => c.id === ev.calId) : undefined
+  const editable = canWrite && (!ev || !!ev.writable)
+  const init = (() => {
+    if (ev) {
+      const s = new Date(ev.start), e = new Date(ev.end)
+      return { s, e: ev.allDay ? addDays(e, -1) : e }
+    }
+    const s = sod(day ?? new Date())
+    const now = new Date()
+    s.setHours(sameDay(s, now) ? Math.min(now.getHours() + 1, 23) : 9, 0)
+    return { s, e: new Date(s.getTime() + 3600_000) }
+  })()
+  const hm = (d: Date) => d.toTimeString().slice(0, 5)
+  const [title, setTitle] = useState(ev?.title === '(bez názvu)' ? '' : ev?.title ?? '')
+  const [calId, setCalId] = useState(ev?.calId ?? defaultCalendar(calendars)?.id ?? '')
+  const [allDay, setAllDay] = useState(ev?.allDay ?? false)
+  const [sd, setSd] = useState(toDateInput(init.s)), [st, setSt] = useState(hm(init.s))
+  const [ed, setEd] = useState(toDateInput(init.e)), [et, setEt] = useState(hm(init.e))
+  const [location, setLocation] = useState(ev?.location ?? '')
+  const [description, setDescription] = useState(ev?.description ?? '')
+  const [sure, setSure] = useState(false)
+  const at = (date: string, t: string) => { const [y, m, d] = date.split('-').map(Number); const x = new Date(y, m - 1, d); if (t) { const [hh, mm] = t.split(':').map(Number); x.setHours(hh, mm) } return x }
+  // posun začátku posune i konec, aby délka zůstala
+  const moveStart = (date: string, t: string) => {
+    const old = at(sd, st), nw = at(date, t), diff = nw.getTime() - old.getTime()
+    const ne = new Date(at(ed, et).getTime() + diff)
+    setSd(date); setSt(t); setEd(toDateInput(ne)); setEt(hm(ne))
+  }
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!editable || !calId) return
+    const start = at(sd, allDay ? '' : st)
+    const end = allDay ? addDays(at(ed, ''), 1) : at(ed, et)
+    onSave({ title, allDay, start, end, location, description }, calId)
+  }
+  const heading = !ev ? 'Nová událost' : editable ? 'Upravit událost' : 'Událost'
+  return (
+    <div className="sheet-wrap" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
+      <form className="sheet evsheet" role="dialog" aria-label={heading} onSubmit={submit}>
+        <div className="sheethead"><h3>{heading}</h3><button type="button" className="ghost small" onClick={onClose}>Zavřít</button></div>
+        {!editable && ev && <p className="muted small-text">{!canWrite
+          ? 'Úpravy kalendáře zatím nejsou povolené. Povolíš je tlačítkem Povolit úpravy kalendáře nahoře v Kalendáři.'
+          : `Jen pro čtení: kalendář ${cal?.name ?? ''} je odebíraný (třeba z Outlooku) nebo událost patří někomu jinému. Změnit ji jde jen tam, odkud pochází.`}</p>}
+        {ev?.recurring && editable && <p className="muted small-text">Opakovaná událost: změna i smazání se týká jen tohoto výskytu.</p>}
+        <input className="evtitle" value={title} onChange={e => setTitle(e.target.value)} placeholder="Název události" aria-label="Název" autoFocus={!ev} disabled={!editable} />
+        <div className="card fields">
+          <div className="field"><span>Kalendář</span>
+            {editable && writable.length > 0 && !ev?.recurring
+              ? <select value={calId} onChange={e => setCalId(e.target.value)}>{writable.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+              : <span className="muted">{cal?.name ?? writable.find(c => c.id === calId)?.name ?? ''}</span>}
+          </div>
+          <div className="field"><span>Celý den</span><input type="checkbox" checked={allDay} onChange={e => setAllDay(e.target.checked)} disabled={!editable} aria-label="Celý den" /></div>
+          <div className="field"><span>Začátek</span><span className="evwhen">
+            <input type="date" value={sd} onChange={e => e.target.value && moveStart(e.target.value, st)} disabled={!editable} aria-label="Datum začátku" />
+            {!allDay && <input type="time" value={st} onChange={e => e.target.value && moveStart(sd, e.target.value)} disabled={!editable} aria-label="Čas začátku" />}
+          </span></div>
+          <div className="field"><span>Konec</span><span className="evwhen">
+            <input type="date" value={ed} min={sd} onChange={e => e.target.value && setEd(e.target.value)} disabled={!editable} aria-label="Datum konce" />
+            {!allDay && <input type="time" value={et} onChange={e => e.target.value && setEt(e.target.value)} disabled={!editable} aria-label="Čas konce" />}
+          </span></div>
+          <div className="field"><span>Místo</span><input value={location} onChange={e => setLocation(e.target.value)} disabled={!editable} aria-label="Místo" /></div>
+        </div>
+        <textarea className="evnotes" value={description} onChange={e => setDescription(e.target.value)} placeholder="Poznámka" rows={3} disabled={!editable} aria-label="Poznámka" />
+        {editable && <button type="submit" className="primary">{ev ? 'Uložit do Google Kalendáře' : 'Vytvořit v Google Kalendáři'}</button>}
+        <div className="evfoot">
+          {ev?.link && <a className="linkbtn" href={ev.link} target="_blank" rel="noreferrer">Otevřít v Google Kalendáři ↗</a>}
+          {ev && editable && (sure
+            ? <button type="button" className="danger small" onClick={onDelete}>Opravdu smazat z Google Kalendáře?</button>
+            : <button type="button" className="danger small" onClick={() => setSure(true)}>Smazat událost</button>)}
+        </div>
+      </form>
+    </div>
   )
 }
 
