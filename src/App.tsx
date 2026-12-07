@@ -133,7 +133,7 @@ export default function App() {
           <div className="sub">{sub}</div>
         </header>
 
-        <div className={'content' + (view.kind === 'calendar' ? ' wide' : '')}>
+        <div className={'content' + (view.kind === 'calendar' || sections.some(s => s.side) ? ' wide' : '')}>
           {view.kind !== 'settings' && <ConnectBanner />}
           {view.kind === 'lists' && <ListsScreen db={db} lists={listsInMode} mode={mode} onOpen={id => go({ kind: 'list', id })} />}
           {view.kind === 'settings' && <Settings db={db} />}
@@ -141,9 +141,18 @@ export default function App() {
           {currentNote && <NoteView note={currentNote} db={db} startEdit={view.kind === 'note' && !!view.edit} onBack={() => go(back.kind === 'note' ? { kind: 'notes' } : back)}
             renderTask={t => <TaskRow key={t.id} t={t} db={db} showList showMode={false} onOpen={setOpenId} active={openId === t.id} />} />}
           {view.kind === 'calendar' && <CalendarView db={db} tasks={tasks} mode={mode} view={calView} onOpen={setOpenId} openId={openId} />}
-          {sections.map(s => (
-            <TaskSectionView key={s.id} s={s} db={db} showList={view.kind !== 'list'} showMode={mode === 'both'} onOpen={setOpenId} openId={openId} />
-          ))}
+          {(() => {
+            const sec = (s: Section) => <TaskSectionView key={s.id} s={s} db={db} showList={view.kind !== 'list'} showMode={mode === 'both'} onOpen={setOpenId} openId={openId} />
+            const side = sections.filter(s => s.side)
+            if (!side.length) return sections.map(sec)
+            // Později a Bez termínu: na Macu/iPadu vpravo (2/3 : 1/3) jako v Kalendáři, na telefonu pod sebou
+            return (
+              <div className="splitwrap">
+                <div className="splitmain">{sections.filter(s => !s.side).map(sec)}</div>
+                <aside className="splitside" aria-label="Později a bez termínu">{side.map(sec)}</aside>
+              </div>
+            )
+          })()}
           {noteHits.length > 0 && (
             <section className="section">
               <div className="sectitle"><span>Poznámky</span><span className="muted">{noteHits.length}</span></div>
