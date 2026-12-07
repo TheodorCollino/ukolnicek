@@ -390,3 +390,20 @@ body:has(.gitem.moving){cursor:grabbing;user-select:none}
 .dayinfo .dayhol { font-weight: 600; color: var(--accent); }
 .dayinfo .daybday { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 @media (max-width: 899px) { .dayinfo { margin-top: -4px; } }
+/* události z Google Kalendáře: úpravy */
+.calchip.ev { cursor: pointer; }
+.calchip.ev[draggable="true"] { cursor: grab; }
+.wdhead:has(.wdadd) { justify-content: flex-start; align-items: center; gap: 4px; }
+.wdhead:has(.wdadd) b { margin-left: auto; }
+.wdhead .wdadd { width: 26px; height: 26px; min-height: 0; padding: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font-size: 18px; line-height: 1; box-shadow: none; }
+.wdhead .wdadd:hover { background: var(--soft); color: var(--text, inherit); }
+.evsheet { max-height: 88vh; overflow-y: auto; }
+.evsheet .evtitle { font-size: 18px; font-weight: 600; padding: 10px 12px; }
+.evsheet .evwhen { display: inline-flex; gap: 6px; }
+.evsheet .fields .evwhen input { max-width: none; }
+.evsheet .evnotes { width: 100%; box-sizing: border-box; font: inherit; padding: 10px 12px; resize: vertical; }
+.evfoot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+button.gitem { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; box-shadow: none; }
+.calnav .addev{padding:0 12px;font-size:13px;white-space:nowrap}
+.wdhead b{white-space:nowrap}
+.wdhead .wdadd{width:20px;height:20px;font-size:16px}
