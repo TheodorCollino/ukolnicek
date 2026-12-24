@@ -75,6 +75,11 @@ npm run build    # sestavení do dist/
 
 Google OAuth klient (typ Webová aplikace) se nastavuje v `src/config.ts`.
 
+Google dává prohlížeči přístup jen na hodinu. Úkolníček si ho pamatuje v zařízení a po vypršení ho obnoví potichu ve skrytém rámu (`src/googleauth.ts`, `public/google.html`); okno Googlu se otevře jen po kliknutí a s předvyplněným účtem. Kde to potichu nejde (Safari, iPhone, iPad), ukáže se tlačítko „Obnovit propojení“. V Google Cloud je k tomu potřeba:
+
+- u OAuth klienta v „Authorized redirect URIs“ adresa `https://theodorcollino.github.io/ukolnicek/google.html`,
+- v „Audience“ stav „In production“ (v režimu Testing souhlas po 7 dnech vyprší).
+
 ## Google Tasks (Gemini) a Outlook.com
 
 V Nastavení jdou připojit Google Tasks (sem zapisuje i Gemini) a Microsoft To Do (Outlook.com).
