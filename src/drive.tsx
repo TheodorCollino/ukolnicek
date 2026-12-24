@@ -5,6 +5,7 @@ import { buildDoneFile, feedApps, importFeed, importTickTickJson } from './impor
 import { splitFeeds } from './feeds'
 import { importNotes } from './notes'
 import { GOOGLE_CLIENT_ID } from './config'
+import { GoogleLoginNeeded, dropToken, requestToken } from './googleauth'
 import { dedupeTasks } from './dedupe'
 import { cachedCalendar } from './calendar'
 import { pushGoogleTasksNow, servicesConnected, syncServices } from './services'
@@ -51,49 +52,19 @@ export function mergeDB(a: DB, b: DB): DB {
   return { version: 1, lists: pick<List>(a.lists, b.lists), tasks: pick<Task>(a.tasks, b.tasks), notes: pick<Note>(a.notes ?? [], b.notes ?? []) }
 }
 
-/* ---------- přihlášení přes Google Identity Services ---------- */
+/* ---------- přístup ke Googlu (viz googleauth.ts) ---------- */
 
-declare global {
-  interface Window { google?: any }
-}
-
-let token: { value: string; exp: number; scope: string } | null = null
-let tokenClient: any = null
-
-function loadGis(): Promise<void> {
-  if (window.google?.accounts?.oauth2) return Promise.resolve()
-  return new Promise((res, rej) => {
-    const s = document.createElement('script')
-    s.src = 'https://accounts.google.com/gsi/client'
-    s.onload = () => res(); s.onerror = () => rej(new Error('Nepodařilo se načíst přihlášení Google.'))
-    document.head.appendChild(s)
-  })
-}
-
-export async function getToken(interactive: boolean, extraScope = ''): Promise<string> {
-  const want = (scopes() + ' ' + extraScope).trim()
-  if (!interactive && token && token.exp > Date.now() + 60_000 && want.split(' ').every(s => token!.scope.includes(s))) return token.value
-  await loadGis()
-  return new Promise((resolve, reject) => {
-    tokenClient = window.google.accounts.oauth2.initTokenClient({
-      client_id: GOOGLE_CLIENT_ID,
-      scope: want,
-      include_granted_scopes: true,
-      callback: (r: any) => {
-        if (r.error) return reject(new Error(r.error_description || r.error))
-        token = { value: r.access_token, exp: Date.now() + (Number(r.expires_in) || 3600) * 1000, scope: String(r.scope || want) }
-        setPref('drive-connected', true)
-        resolve(token.value)
-      },
-      error_callback: (e: any) => reject(new Error(e?.message || 'Přihlášení se nepovedlo.')),
-    })
-    tokenClient.requestAccessToken({ prompt: interactive ? 'consent' : '' })
-  })
-}
+export const getToken = (interactive: boolean, extraScope = '') => requestToken((scopes() + ' ' + extraScope).trim(), interactive)
 
 export async function googleFetch(url: string, init: RequestInit = {}, what = 'Google Drive') {
-  const t = await getToken(false)
-  const r = await fetch(url, { ...init, headers: { Authorization: `Bearer ${t}`, ...(init.headers || {}) } })
+  const send = async () => {
+    const t = await getToken(false)
+    const r = await fetch(url, { ...init, headers: { Authorization: `Bearer ${t}`, ...(init.headers || {}) } })
+    if (r.status === 401) dropToken(t)
+    return r
+  }
+  let r = await send()
+  if (r.status === 401) r = await send()
   if (!r.ok) throw new Error(`${what}: ${r.status} ${(await r.text()).slice(0, 300)}`)
   return r
 }
@@ -153,7 +124,7 @@ export const doneFileKey = (text: string) => contentHash(text.replace(/"vygenero
 async function folderAndFiles(): Promise<{ folderId: string; files: DriveFile[] }> {
   const cached = getPref<string>('drive-folder', '')
   if (cached) {
-    try { return { folderId: cached, files: await listFolder(cached) } } catch { /* složka mezitím zmizela */ }
+    try { return { folderId: cached, files: await listFolder(cached) } } catch (e) { if (e instanceof GoogleLoginNeeded) throw e /* jinak složka mezitím zmizela */ }
   }
   const folderId = await findFolder()
   setPref('drive-folder', folderId)

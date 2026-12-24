@@ -1,5 +1,6 @@
 import { Mode } from './model'
 import { googleFetch } from './drive'
+import { GoogleLoginNeeded } from './googleauth'
 import { getPref, setPref } from './store'
 
 /*
@@ -90,7 +91,7 @@ export async function fetchCalendar(rangeFrom?: Date, rangeTo?: Date): Promise<C
       const q = `timeMin=${encodeURIComponent(from.toISOString())}&timeMax=${encodeURIComponent(to.toISOString())}&singleEvents=true&orderBy=startTime&maxResults=250`
       const j = await (await googleFetch(`${CAL}/calendars/${encodeURIComponent(c.id)}/events?${q}`, {}, 'Kalendář')).json()
       for (const e of j.items ?? []) if (e.status !== 'cancelled') events.push(fromGoogle(c, e))
-    } catch { /* kalendář bez přístupu přeskočit */ }
+    } catch (e) { if (e instanceof GoogleLoginNeeded) throw e /* jinak kalendář bez přístupu přeskočit */ }
   }
   const data = { calendars, events, fetchedAt: new Date().toISOString(), from: from.toISOString(), to: to.toISOString() }
   setPref('cal-cache', data)
