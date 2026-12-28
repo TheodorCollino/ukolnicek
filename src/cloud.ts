@@ -7,6 +7,7 @@ import { FIREBASE_CONFIG } from './config'
 import { getDB, getPref, onSaved, replaceDB, setPref, syncWrite } from './store'
 import { Kind, applyRemote, docId, planPush, stableHash, toDoc } from './cloudsync'
 import { getToken } from './drive'
+import { forgetGoogle } from './googleauth'
 
 /*
  * Data Úkolníčku ve Firebase (Firestore), přihlášení přes Google.
@@ -56,7 +57,7 @@ export async function cloudSignIn(): Promise<void> {
   }
 }
 
-export async function cloudSignOut() { if (auth) await signOut(auth) }
+export async function cloudSignOut() { forgetGoogle(); if (auth) await signOut(auth) }
 
 /* ---------- synchronizace ---------- */
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ThemeCard } from './theme'
 import { createPortal } from 'react-dom'
 import { DB, List, Mode, Task, INBOX_ID, MODE_ACCENT, MODE_DOT, MODE_LABEL, PRIORITY_COLORS, PRIORITY_LABELS, inMode, taskMode } from './model'
@@ -14,6 +14,7 @@ import { MAIL_LIST_ID } from './gmail'
 import { dedupeEvents, norm } from './dedupe'
 import { CALENDAR_SCOPE, CALENDAR_WRITE_SCOPE, CalData, CalEvent, CalInfo, EventDraft, cachedCalendar, calModes, canWriteCalendar, createEvent, defaultCalendar, deleteEvent, eventsOnDay, fetchCalendar, setCalMode, setDefaultCalendar, shiftDays, updateEvent } from './calendar'
 import { getToken } from './drive'
+import { googleLoginNeeded, onGoogleLogin } from './googleauth'
 import { Connections } from './connections'
 import { CloudCard, signInEverywhere, useCloud } from './cloudui'
 import { NoteRows, NoteView, NotesScreen } from './notesui'
@@ -726,6 +727,10 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
     const covered = data?.from && data?.to && new Date(data.from) <= from && new Date(data.to) >= to && Date.now() - new Date(data.fetchedAt).getTime() < 10 * 60_000
     if (!covered) load(addDays(from, -7), addDays(to, 35))
   }, [on, from.getTime(), to.getTime()])
+  // po obnovení propojení s Googlem načíst kalendář znovu
+  const loginNeeded = useSyncExternalStore(onGoogleLogin, googleLoginNeeded)
+  const wasNeeded = useRef(loginNeeded)
+  useEffect(() => { if (wasNeeded.current && !loginNeeded && on) load(addDays(from, -7), addDays(to, 35)); wasNeeded.current = loginNeeded }, [loginNeeded])
   const connect = async () => {
     try { await getToken(true, CALENDAR_SCOPE + ' ' + CALENDAR_WRITE_SCOPE); setPref('cal-connected', true); setPref('cal-write', true); force(x => x + 1); setState('Načítám…'); await load() }
     catch (e) { setState('Chyba: ' + (e as Error).message) }
@@ -1150,13 +1155,31 @@ function EventEditor({ ev, day, calendars, canWrite, onSave, onDelete, onClose }
   )
 }
 
+/** Přístup ke Googlu vypršel a potichu ho obnovit nešlo. Okno Googlu se otevře až po kliknutí. */
+function RenewBanner() {
+  const [state, setState] = useState('')
+  const go = async () => {
+    try { await getToken(true); await syncNow() } catch (e) { setState('Nepovedlo se: ' + (e as Error).message) }
+  }
+  return (
+    <section className="card pad">
+      <div className="chips">
+        <button className="primary small" onClick={go}>Obnovit propojení</button>
+        <span className="muted">Kalendář a Google Tasks čekají na obnovení. Úkoly se ukládají dál.</span>
+      </div>
+      {state && <p className="muted" role="status">{state}</p>}
+    </section>
+  )
+}
+
 /** Ikona na ploše iPhonu má vlastní úložiště oddělené od Safari, proto je potřeba se přihlásit i tady. */
 function ConnectBanner() {
   const [state, setState] = useState('')
   const cloud = useCloud()
   const needCloud = cloud.configured && !cloud.user && cloud.status === 'off'
   const needDrive = !!GOOGLE_CLIENT_ID && !getPref('drive-connected', false)
-  if (!needCloud && !needDrive) return null
+  const expired = useSyncExternalStore(onGoogleLogin, googleLoginNeeded)
+  if (!needCloud && !needDrive) return expired ? <RenewBanner /> : null
   const go = async () => {
     setState('Přihlašuji…')
     try { await (needCloud ? signInEverywhere() : connectDrive()); setState('') } catch (e) { setState('Nepovedlo se: ' + (e as Error).message) }

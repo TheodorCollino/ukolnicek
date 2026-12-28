@@ -1,0 +1,7 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Úkolníček</title>
+<script>
+  // Návrat z tichého obnovení přístupu ke Googlu (src/googleauth.ts): předat výsledek aplikaci, která rám otevřela.
+  if (parent !== window) parent.postMessage({ googleAuth: location.hash.slice(1) }, location.origin)
+</script>
