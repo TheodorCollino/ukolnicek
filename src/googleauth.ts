@@ -1,4 +1,4 @@
-import { cloudState } from './cloud'
+import { cloudState, onCloudState } from './cloud'
 import { GOOGLE_CLIENT_ID } from './config'
 import { getPref, setPref } from './store'
 
@@ -64,6 +64,16 @@ function account(): string {
   const user = cloudState().user ?? ''
   return getPref<string>(EMAIL, '') || (user.includes('@') ? user : '')
 }
+/** Po startu Firebase chvíli zjišťuje, kdo je přihlášený. Bez účtu by Google tiché obnovení odmítl. */
+function accountReady(): Promise<void> {
+  const known = () => !!account() || cloudState().user !== null || cloudState().status !== 'connecting'
+  if (known()) return Promise.resolve()
+  return new Promise(res => {
+    const end = () => { clearTimeout(t); off(); res() }
+    const off = onCloudState(() => { if (known()) end() })
+    const t = setTimeout(end, 5000)
+  })
+}
 /** Zapamatuje si účet zvolený v okně Googlu, ať se na něj příště neptá. */
 async function rememberAccount(token: string) {
   try {
@@ -81,7 +91,7 @@ let silent: Promise<string> | null = null
 function silentToken(want: string): Promise<string> {
   if (silent) return silent
   if (Date.now() < pausedUntil) return Promise.reject(new GoogleLoginNeeded())
-  silent = runFrame(want).then(r => save(r, want)).catch(() => {
+  silent = accountReady().then(() => runFrame(want)).then(r => save(r, want)).catch(() => {
     if (!navigator.onLine) throw new Error('Bez připojení k internetu.')
     pausedUntil = Date.now() + SILENT_PAUSE
     setNeeded(true)
