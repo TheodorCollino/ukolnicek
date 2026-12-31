@@ -20,6 +20,7 @@ import { CloudCard, signInEverywhere, useCloud } from './cloudui'
 import { NoteRows, NoteView, NotesScreen } from './notesui'
 import { searchNotes } from './notes'
 import { DayInfo } from './dayinfoui'
+import { taskIdFromHash } from './asistent'
 
 /** Smazané seznamy (náhrobky) zůstávají v datech kvůli synchronizaci, v aplikaci se nezobrazují. */
 let visCache: [DB, DB] | undefined
@@ -35,7 +36,13 @@ export default function App() {
   const db = visibleDB(useDB())
   const [mode, setModeState] = useState<Mode>(() => getPref<Mode>('mode', 'both'))
   const [view, setView] = useState<View>({ kind: 'today' })
-  const [openId, setOpenId] = useState<string | null>(null)
+  const [openId, setOpenId] = useState<string | null>(() => taskIdFromHash(location.hash))
+  // odkaz na konkrétní úkol (#ukol=<id>), např. z Asistenta; v adrese zůstane, dokud se úkol nezavře
+  useEffect(() => {
+    const h = () => { const id = taskIdFromHash(location.hash); if (id) setOpenId(id) }
+    window.addEventListener('hashchange', h); return () => window.removeEventListener('hashchange', h)
+  }, [])
+  const closeTask = () => { setOpenId(null); if (taskIdFromHash(location.hash)) history.replaceState(null, '', location.pathname + location.search) }
   // výška horní lišty pro připnuté záhlaví v kalendáři
   const topRef = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -161,7 +168,7 @@ export default function App() {
           <button className="primary create" onClick={() => setComposer('text')}><span aria-hidden="true">+</span> Vytvořit úkol</button>
         </div>
       )}
-      {openTask && <TaskDetail task={openTask} db={db} onClose={() => setOpenId(null)} />}
+      {openTask && <TaskDetail task={openTask} db={db} onClose={closeTask} />}
 
       <nav className="tabbar">
         <Tab active={view.kind === 'today'} onClick={() => go({ kind: 'today' })} icon="sun" label="Dnes" />

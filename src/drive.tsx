@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { DB, List, Note, Task } from './model'
-import { getDB, getPref, mutate, replaceDB, setOnChange, setPref, syncWrite } from './store'
+import { actions, getDB, getPref, mutate, replaceDB, setOnChange, setPref, syncWrite } from './store'
 import { buildDoneFile, feedApps, importFeed, importTickTickJson } from './importers'
 import { splitFeeds } from './feeds'
 import { importNotes } from './notes'
@@ -9,7 +9,8 @@ import { GoogleLoginNeeded, dropToken, requestToken } from './googleauth'
 import { dedupeTasks } from './dedupe'
 import { cachedCalendar } from './calendar'
 import { pushGoogleTasksNow, servicesConnected, syncServices } from './services'
-import { cloudActive } from './cloud'
+import { cloudActive, cloudFresh, onCloudState } from './cloud'
+import { STATE_FILE, STATE_PATTERN, TICK_PATTERN, buildStateFile, parseTicks, planTicks } from './asistent'
 
 /*
  * Synchronizace přes Google Drive, bez vlastního serveru.
@@ -17,6 +18,8 @@ import { cloudActive } from './cloud'
  *   ukolnicek-data.json   data aplikace před přechodem na Firebase (s Firebase se už jen čte)
  *   ukoly-<zdroj>.json    úkoly od jiných aplikací, Clauda nebo Gemini (jen čteme)
  *   hotovo-<zdroj>.json   úkoly odškrtnuté v Úkolníčku (jen zapisujeme)
+ *   ukolnicek-stav.json   nedokončené úkoly pro Asistenta (jen zapisujeme)
+ *   odskrtnuto-….json     úkoly odškrtnuté v Asistentovi (převezmeme a uklidíme)
  *   poznamky-<zdroj>….json poznámky (přepisy z reMarkable od Clauda, jen čteme)
  */
 
@@ -95,6 +98,10 @@ async function listFolder(folderId: string): Promise<DriveFile[]> {
   return out
 }
 
+const trash = async (id: string) => {
+  try { await api(`/files/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }) } catch { /* nevadí, příště znovu */ }
+}
+
 const download = async (id: string) => (await api(`/files/${id}?alt=media`)).text()
 
 /** Nahraje soubor a vrátí jeho nový čas změny na Disku. */
@@ -147,6 +154,10 @@ async function doSync(): Promise<string> {
   // co na Disku leží (otisk obsahu podle názvu souboru), ať se nenahrává beze změny
   const sent = getPref<Record<string, string>>('drive-sent', {})
 
+  // soubory s odškrtnutími z Asistenta, které se po uložení stavu uklidí
+  const processed: string[] = []
+  let states: DriveFile[] = []
+
   if (drive) {
     const ff = await folderAndFiles()
     folderId = ff.folderId
@@ -160,6 +171,18 @@ async function doSync(): Promise<string> {
       sent[DATA_FILE] = contentHash(text)
       syncWrite(() => replaceDB(mergeDB(getDB(), JSON.parse(text) as DB)))
       setPref('data-seen', remote.modifiedTime)
+    }
+
+    // 1b) odškrtnutí z Asistenta: před ostatními zdroji, aby jejich úpravy nevypadaly jako novější změna v Úkolníčku
+    states = files.filter(f => STATE_PATTERN.test(f.name)).sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime))
+    if (cloudFresh()) for (const f of files.filter(f => TICK_PATTERN.test(f.name))) {
+      try {
+        const plan = planTicks(getDB(), parseTicks(await download(f.id), f.name))
+        syncWrite(() => plan.apply.forEach(k => actions.toggle(k.id, k.at)))
+        if (plan.apply.length) notes.push(`Asistent: dokončeno ${plan.apply.length}`)
+        for (const t of plan.newer) notes.push(`Asistent: „${t.title}“ zůstává otevřený, po odškrtnutí byl změněn.`)
+        if (!plan.wait) processed.push(f.id)
+      } catch (e) { notes.push((e as Error).message) }
     }
 
     // 2) úkoly od ostatních zdrojů
@@ -235,6 +258,16 @@ async function doSync(): Promise<string> {
       await upload(folderId, name, ex?.id, text)
       sent[name] = key
     }
+    // stav pro Asistenta: při změně, jinak nejvýš jednou za 15 minut (aby bylo vidět, že je aktuální)
+    if (cloudFresh()) {
+      const text = buildStateFile(db), key = doneFileKey(text), cur = states[0]
+      const last = getPref<{ key: string; mt: string }>('stav-sent', { key: '', mt: '' })
+      if (!cur || last.key !== key || last.mt !== cur.modifiedTime || Date.now() - Date.parse(cur.modifiedTime) > 15 * 60e3) {
+        setPref('stav-sent', { key, mt: await upload(folderId, STATE_FILE, cur?.id, text) })
+      }
+      for (const f of states.slice(1)) await trash(f.id)
+      for (const id of processed) await trash(id)
+    }
     setPref('drive-sent', sent)
   }
   setPref('last-sync', new Date().toISOString())
@@ -266,6 +299,10 @@ export function startAutoSync(onStatus: (s: string) => void) {
   // Bez pravidelného časovače: synchronizuje se při otevření, při návratu do aplikace
   // a po každé změně (viz výše). Když se nic neděje, Úkolníček nic neposílá.
   document.addEventListener('visibilitychange', tick)
+  // výměna s Asistentem čeká na čerstvá data z cloudu: jakmile po otevření dorazí, synchronizovat ještě jednou
+  if (!cloudFresh()) {
+    const off = onCloudState(() => { if (cloudFresh()) { off(); (running ?? Promise.resolve()).catch(() => {}).then(tick) } })
+  }
   tick()
 }
 
