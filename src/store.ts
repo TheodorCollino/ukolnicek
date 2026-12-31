@@ -76,7 +76,8 @@ export const actions = {
       if (i >= 0) d.tasks[i] = { ...d.tasks[i], ...p, updatedAt: now() }
     })
   },
-  toggle(id: string) {
+  /** Odškrtnout / vrátit. `at` = čas odškrtnutí, když vzniklo jinde (Asistent). */
+  toggle(id: string, at?: string) {
     const t = db.tasks.find(t => t.id === id)
     if (!t) return
     const wasDone = t.done
@@ -86,7 +87,7 @@ export const actions = {
       const next = occ && db.tasks.find(x => x.id === occ.id)
       if (next && !next.done && !next.deleted && next.title === t.title && next.due && ymd(new Date(next.due)) === ymd(occ.due)) setFamily(next.id, true)
     }
-    actions.updateTask(id, { done: !wasDone, doneAt: !wasDone ? now() : undefined })
+    actions.updateTask(id, { done: !wasDone, doneAt: !wasDone ? at ?? now() : undefined })
     if (!wasDone && t.repeat && !t.parentId) {
       const occ = nextOccurrence(db.tasks.find(x => x.id === id)!)
       if (occ && db.tasks.find(x => x.id === occ.id)?.deleted) setFamily(occ.id, false)

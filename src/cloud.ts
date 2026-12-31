@@ -29,6 +29,8 @@ const set = (p: Partial<CloudState>) => { state = { ...state, ...p }; listeners.
 export const cloudState = () => state
 export function onCloudState(fn: (s: CloudState) => void) { listeners.add(fn); return () => { listeners.delete(fn) } }
 export const cloudActive = () => !!state.user
+/** Místní data odpovídají cloudu, takže je bezpečné je předávat dál a dokončovat v nich úkoly z jiných aplikací. */
+export const cloudFresh = () => !state.configured || (!!state.user && (state.status === 'ok' || state.status === 'sending'))
 
 function init() {
   if (app || !FIREBASE_CONFIG) return

@@ -10,6 +10,12 @@ Osobní aplikace na úkoly pro Mac, iPhone a iPad (webová aplikace v Safari).
 - **Opakované úkoly** jako v TickTicku: denně, každý pracovní den, týdně ve vybrané dny, měsíčně (dne X., n-tý den v týdnu, poslední den), ročně, vlastní interval, konec opakování, počítání od termínu nebo od dokončení. V rychlém zadání: „denně“, „každé pondělí a čtvrtek“, „každého 15.“, „každé 2 týdny“, „ročně“. Pravidlo je uložené jako RRULE (stejně jako v TickTicku). Po dokončení zůstane hotový úkol a vznikne nový s dalším termínem; id nového výskytu je `<řada>@<datum>`, takže ho dvě zařízení nezaloží dvakrát. Odškrtnutí v Google Tasks funguje stejně.
 - Import zálohy z TickTicku (CSV).
 
+## Výměna s Asistentem
+
+- `ukolnicek-stav.json`: nedokončené úkoly pro čtení (`id`, `nazev`, `popis`, `termin`, `priorita`, `seznam`, `rezim`, `stitky`, `opakovani`, `odkaz`, `podukoly`). Úkolníček ho zapisuje při synchronizaci, jen když je přihlášený do Firebase a má čerstvá data.
+- `odskrtnuto-<zdroj>-<cokoli>.json`: `{"aplikace":"asistent","verze_formatu":1,"hotovo":[{"id":"…","hotovo_v":"2026-12-31T10:00:00Z"}]}`. Úkolníček úkoly dokončí (opakovaný úkol dostane další termín) a soubor přesune do koše. Úkol změněný po čase `hotovo_v` nechá otevřený; úkol, který zatím nezná, zkouší 30 dní.
+- `…/ukolnicek/#ukol=<id>` otevře konkrétní úkol (id v adrese zakódované přes `encodeURIComponent`).
+
 ## Formát `ukoly-<zdroj>.json` (verze 1)
 
 ```json
