@@ -83,7 +83,7 @@ export function NoteView({ note, db, startEdit, onBack, renderTask }: { note: No
 
       {note.incoming && (
         <div className="card pad incoming">
-          <span>Ve zdroji je novější přepis ({new Date(note.incoming.at).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}). Tvoje úpravy v Úkolníčku jsem nepřepsal.</span>
+          <span>Ve zdroji je novější přepis ({new Date(note.incoming.at).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}). Tvoje úpravy v TO-DO jsem nepřepsal.</span>
           <span className="chips">
             <button className="primary small" onClick={() => up({ title: note.incoming!.title, body: note.incoming!.body, incoming: undefined })}>Převzít novou verzi</button>
             <button className="small" onClick={() => up({ incoming: undefined })}>Nechat moji</button>
@@ -130,7 +130,7 @@ export function NoteView({ note, db, startEdit, onBack, renderTask }: { note: No
       )}
 
       {note.link && <a className="linkbtn" href={note.link} target="_blank" rel="noreferrer">{note.link.startsWith('obsidian:') ? 'Otevřít v Obsidianu ↗' : 'Otevřít zdroj ↗'}</a>}
-      {note.source === 'feed' && !note.incoming && note.updatedAt !== note.syncedAt && <p className="muted small-text">Poznámku jsi upravil v Úkolníčku, novější přepis od Clauda ji proto nepřepíše.</p>}
+      {note.source === 'feed' && !note.incoming && note.updatedAt !== note.syncedAt && <p className="muted small-text">Poznámku jsi upravil v TO-DO, novější přepis od Clauda ji proto nepřepíše.</p>}
       <div className="chips">
         <button className="small" onClick={() => { up({ archived: !note.archived }); if (!note.archived) onBack() }}>{note.archived ? 'Vrátit z archivu' : 'Archivovat'}</button>
         {sure

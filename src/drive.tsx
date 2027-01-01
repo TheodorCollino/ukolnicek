@@ -209,7 +209,7 @@ async function doSync(): Promise<string> {
       syncWrite(() => steps.sort((a, b) => a.at.localeCompare(b.at)).forEach(s => s.run()))
       if (ticked) notes.push(`Asistent: dokončeno ${ticked}`)
       if (changed) notes.push(`Asistent: upraveno ${changed}`)
-      for (const t of newer) notes.push(`Asistent: „${t}“ zůstává beze změny, mezitím byl upraven v Úkolníčku.`)
+      for (const t of newer) notes.push(`Asistent: „${t}“ zůstává beze změny, mezitím byl upraven v TO-DO.`)
     }
 
     // 2) úkoly od ostatních zdrojů
