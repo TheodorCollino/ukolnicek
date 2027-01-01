@@ -54,7 +54,7 @@ export function Connections({ onMessage }: { onMessage: (s: string) => void }) {
     <>
       <section className="card pad">
         <h3>Google Tasks a Gemini</h3>
-        <p className="muted">Úkoly, které zadáš Gemini („přidej úkol…“) nebo v Gmailu, se ukládají do Google Tasks. Úkolníček je odtud načte a odškrtnutí pošle zpátky.</p>
+        <p className="muted">Úkoly, které zadáš Gemini („přidej úkol…“) nebo v Gmailu, se ukládají do Google Tasks. TO-DO je odtud načte a odškrtnutí pošle zpátky.</p>
         {!GOOGLE_CLIENT_ID ? <p className="muted">Nejdřív je potřeba nastavit přihlášení Google.</p> : (
           <div className="chips">
             {gOn
@@ -72,7 +72,7 @@ export function Connections({ onMessage }: { onMessage: (s: string) => void }) {
 
       <section className="card pad">
         <h3>Úkoly z e-mailu (i z Outlooku)</h3>
-        <p className="muted">E-mail přepošli na svou adresu Gmailu s <code>+ukol</code> před zavináčem. Filtr v Gmailu mu dá štítek <b>Ukolnicek</b> a Úkolníček z něj udělá úkol v seznamu „Z e-mailu“. Pošta se nijak nemění.</p>
+        <p className="muted">E-mail přepošli na svou adresu Gmailu s <code>+ukol</code> před zavináčem. Filtr v Gmailu mu dá štítek <b>Ukolnicek</b> a TO-DO z něj udělá úkol v seznamu „Z e-mailu“. Pošta se nijak nemění.</p>
         {GOOGLE_CLIENT_ID && (
           <div className="chips">
             {mailOn
@@ -96,7 +96,7 @@ export function Connections({ onMessage }: { onMessage: (s: string) => void }) {
 
       <section className="card pad">
         <h3>Hledání v poště</h3>
-        <p className="muted">Z mailu v Hledání v poště uděláš úkol tlačítkem „Do Úkolníčku“. Objeví se tu v seznamu „Z pošty“. Když ho tady odškrtneš, Hledání v poště u mailu ukáže, že je hotový. Výměna jde přes složku Ukolnicek na Google Drive.</p>
+        <p className="muted">Z mailu v Hledání v poště uděláš úkol tlačítkem „Do TO-DO“. Objeví se tu v seznamu „Z pošty“. Když ho tady odškrtneš, Hledání v poště u mailu ukáže, že je hotový. Výměna jde přes složku Ukolnicek na Google Drive.</p>
         <div className="chips"><a className="primary small btnlink" href={MAILSEARCH_URL} target="hledani-v-poste">Otevřít Hledání v poště ↗</a></div>
       </section>
 

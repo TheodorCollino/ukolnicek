@@ -222,7 +222,7 @@ async function doSync(): Promise<string> {
       if (ticked) notes.push(`Asistent: dokončeno ${ticked}`)
       if (added) notes.push(`Asistent: přidáno ${added}`)
       if (changed) notes.push(`Asistent: upraveno ${changed}`)
-      for (const t of newer) notes.push(`Asistent: „${t}“ zůstává beze změny, mezitím byl upraven v Úkolníčku.`)
+      for (const t of newer) notes.push(`Asistent: „${t}“ zůstává beze změny, mezitím byl upraven v TO-DO.`)
     }
 
     // 2) úkoly od ostatních zdrojů

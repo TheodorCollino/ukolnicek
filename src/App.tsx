@@ -102,7 +102,7 @@ export default function App() {
   return (
     <div className="app" style={{ ['--accent' as string]: accent }}>
       <aside className="sidebar">
-        <div className="brand"><span className="logo-collino" role="img" aria-label="collino" /><span>Úkolníček<small className="appver">v{__VERSION__}</small></span></div>
+        <div className="brand"><span className="logo-collino" role="img" aria-label="collino" /><span>TO-DO<small className="appver">v{__VERSION__}</small></span></div>
         <div className="createrow">
           <button className="primary create" onClick={() => setComposer('text')}><span aria-hidden="true">+</span> Vytvořit úkol</button>
           <button className="mic big" onClick={() => setComposer('voice')} aria-label="Vytvořit úkol hlasem"><Icon name="mic" /></button>
@@ -126,7 +126,7 @@ export default function App() {
 
       <main className={'main' + (view.kind === 'calendar' ? ' cal' : '')}>
         <header className="top" ref={topRef}>
-          <div className="topbrand"><span className="logo-collino" role="img" aria-label="collino" /><span>Úkolníček<small className="appver">v{__VERSION__}</small></span><a className="mailswitch" href={MAILSEARCH_URL} target="hledani-v-poste">✉︎ Pošta</a></div>
+          <div className="topbrand"><span className="logo-collino" role="img" aria-label="collino" /><span>TO-DO<small className="appver">v{__VERSION__}</small></span><a className="mailswitch" href={MAILSEARCH_URL} target="hledani-v-poste">✉︎ Pošta</a></div>
           <DayInfo />
           <div className="mobile-only"><ModeSwitch mode={mode} setMode={setMode} /></div>
           <div className="mobile-only"><SearchBox value={query} onChange={search} /></div>
@@ -632,7 +632,7 @@ function Settings({ db }: { db: DB }) {
 
       <section className="card about">
         <img src="./logo.svg" alt="" width={56} height={56} style={{ borderRadius: 14 }} />
-        <h3>Úkolníček</h3>
+        <h3>TO-DO</h3>
         <span className="muted">Vyvíjí</span>
         <div className="collino" role="img" aria-label="collino" />
         <span className="muted small-text">Verze {__VERSION__} · {new Date(__BUILD__).toLocaleString('cs-CZ')}</span>
@@ -876,8 +876,8 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
       )}
       {on && !canWrite && (
         <section className="card pad">
-          <h3>Upravovat kalendář z Úkolníčku</h3>
-          <p className="muted">Úkolníček teď umí události v Google Kalendáři i vytvářet, upravovat, přesouvat a mazat. Aby to šlo, přihlas se ke Googlu znovu a povol úpravy kalendáře.</p>
+          <h3>Upravovat kalendář z TO-DO</h3>
+          <p className="muted">TO-DO teď umí události v Google Kalendáři i vytvářet, upravovat, přesouvat a mazat. Aby to šlo, přihlas se ke Googlu znovu a povol úpravy kalendáře.</p>
           <div className="chips"><button className="primary small" onClick={allowWrite}>Povolit úpravy kalendáře</button></div>
         </section>
       )}
@@ -1069,7 +1069,7 @@ function CalendarView({ db, tasks, mode, view, onOpen, openId }: { db: DB; tasks
               </select></span>
             </div>
           ))}
-          <p className="muted">Kalendář z Outlook.com: v Outlooku na webu otevři Nastavení → Kalendář → Sdílené kalendáře → Publikovat kalendář a zkopíruj odkaz ICS. V Google Kalendáři na počítači pak zvol Další kalendáře → + → Z adresy URL. Do Úkolníčku se dostane sám.</p>
+          <p className="muted">Kalendář z Outlook.com: v Outlooku na webu otevři Nastavení → Kalendář → Sdílené kalendáře → Publikovat kalendář a zkopíruj odkaz ICS. V Google Kalendáři na počítači pak zvol Další kalendáře → + → Z adresy URL. Do TO-DO se dostane sám.</p>
           <div className="chips"><button className="small" onClick={() => { setState('Načítám…'); load(addDays(from, -7), addDays(to, 35)) }}>Načíst znovu</button></div>
         </section>
       )}
@@ -1212,7 +1212,7 @@ function ConnectBanner() {
     <section className="card pad">
       <h3>Načti své úkoly</h3>
       <p className="muted">{needCloud
-        ? 'Úkolníček teď ukládá úkoly do cloudu, kam vidí jen tvůj účet Google. Přihlas se jednou na každém zařízení (i v ikoně na ploše).'
+        ? 'TO-DO teď ukládá úkoly do cloudu, kam vidí jen tvůj účet Google. Přihlas se jednou na každém zařízení (i v ikoně na ploše).'
         : 'Tohle zařízení (nebo ikona na ploše) ještě není připojené ke Google Drive, proto tu nic není. Po připojení se úkoly stáhnou.'}</p>
       <div className="chips"><button className="primary small" onClick={go}>{needCloud ? 'Přihlásit přes Google' : 'Připojit Google Drive'}</button></div>
       {state && <p className="muted" role="status">{state}</p>}
