@@ -1,6 +1,7 @@
 import { DB, Mode, Task, inMode, taskMode } from './model'
 
-export interface Section { id: string; title: string; tone?: 'red' | 'muted'; tasks: Task[]; empty?: string }
+export interface Section { id: string; title: string; tone?: 'red' | 'muted'; tasks: Task[]; empty?: string; side?: boolean }
+/** side: na širokém displeji v pravém sloupci (2/3 : 1/3), na telefonu pod ostatními */
 
 const sod = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x }
 const add = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x }
@@ -35,6 +36,10 @@ export function todaySections(ts: Task[], now = new Date()): Section[] {
   if (overdue.length) s.push({ id: 'overdue', title: 'Zpožděné', tone: 'red', tasks: sortTasks(overdue) })
   s.push({ id: 'today', title: 'Dnes', tasks: sortTasks(today), empty: 'Na dnešek nic nečeká.' })
   if (done.length) s.push({ id: 'done', title: 'Hotovo dnes', tone: 'muted', tasks: done })
+  const later = open.filter(t => t.due && new Date(t.due) >= add(start, 1))
+  if (later.length) s.push({ id: 'today-later', title: 'Později', tasks: sortTasks(later), side: true })
+  const nodate = open.filter(t => !t.due)
+  if (nodate.length) s.push({ id: 'today-nodate', title: 'Bez termínu', tone: 'muted', tasks: sortTasks(nodate), side: true })
   return s
 }
 
@@ -49,9 +54,9 @@ export function weekSections(ts: Task[], now = new Date()): Section[] {
     s.push({ id: 'd' + i, title: dayTitle(d, i), tasks: sortTasks(open.filter(t => inDay(t, d))), empty: 'Nic naplánováno' })
   }
   const later = open.filter(t => t.due && new Date(t.due) >= add(start, 7))
-  if (later.length) s.push({ id: 'later', title: 'Později', tasks: sortTasks(later) })
+  if (later.length) s.push({ id: 'later', title: 'Později', tasks: sortTasks(later), side: true })
   const nodate = open.filter(t => !t.due)
-  if (nodate.length) s.push({ id: 'nodate', title: 'Bez termínu', tone: 'muted', tasks: sortTasks(nodate) })
+  if (nodate.length) s.push({ id: 'nodate', title: 'Bez termínu', tone: 'muted', tasks: sortTasks(nodate), side: true })
   return s
 }
 
