@@ -10,7 +10,7 @@ import { dedupeTasks } from './dedupe'
 import { cachedCalendar } from './calendar'
 import { pushGoogleTasksNow, servicesConnected, syncServices } from './services'
 import { cloudActive, cloudFresh, onCloudState } from './cloud'
-import { CHANGE_PATTERN, STATE_FILE, STATE_PATTERN, TICK_PATTERN, buildStateFile, changePatch, parseChanges, parseTicks, planTicks } from './asistent'
+import { CHANGE_PATTERN, NOTES_FILE, STATE_FILE, STATE_PATTERN, TICK_PATTERN, addNew, applyChange, buildNotesFile, buildStateFile, parseChanges, parseTicks, planTicks } from './asistent'
 
 /*
  * Synchronizace přes Google Drive, bez vlastního serveru.
@@ -20,7 +20,8 @@ import { CHANGE_PATTERN, STATE_FILE, STATE_PATTERN, TICK_PATTERN, buildStateFile
  *   hotovo-<zdroj>.json   úkoly odškrtnuté v Úkolníčku (jen zapisujeme)
  *   ukolnicek-stav.json   nedokončené úkoly pro Asistenta (jen zapisujeme)
  *   odskrtnuto-….json     úkoly odškrtnuté v Asistentovi (převezmeme a uklidíme)
- *   zmeny-….json          změny úkolů z Asistenta: termín, priorita, poznámka (převezmeme a uklidíme)
+ *   zmeny-….json          úpravy úkolů z Asistenta (převezmeme a uklidíme)
+ *   ukolnicek-poznamky.json poznámky pro Asistenta ke čtení (jen zapisujeme)
  *   poznamky-<zdroj>….json poznámky (přepisy z reMarkable od Clauda, jen čteme)
  */
 
@@ -191,16 +192,25 @@ async function doSync(): Promise<string> {
       const steps: { at: string; run: () => void }[] = []
       let ticked = 0, changed = 0
       const newer = new Set<string>()
+      // nové úkoly a seznamy hned, aby se na ně mohly navázat úpravy z dalších souborů
+      const inbox: { f: DriveFile; tick: boolean; text: string }[] = []
+      let added = 0
       for (const f of files) {
         const tick = TICK_PATTERN.test(f.name)
         if (!tick && !CHANGE_PATTERN.test(f.name)) continue
         try {
           const text = await download(f.id)
+          if (!tick) syncWrite(() => { added += addNew(text, f.name) })
+          inbox.push({ f, tick, text })
+        } catch (e) { notes.push(e instanceof SyntaxError ? `${f.name}: neplatný JSON.` : (e as Error).message) }
+      }
+      for (const { f, tick, text } of inbox) {
+        try {
           const plan = tick ? planTicks(getDB(), parseTicks(text, f.name)) : planTicks(getDB(), parseChanges(text, f.name))
           for (const k of plan.apply) steps.push({ at: k.at, run: () => {
             const t = getDB().tasks.find(t => t.id === k.id)
             if (!t || t.done) return
-            if (tick) { actions.toggle(k.id, k.at); ticked++ } else { actions.updateTask(k.id, changePatch(t, k)); changed++ }
+            if (tick) { actions.toggle(k.id, k.at); ticked++ } else if (applyChange(k)) changed++
           } })
           for (const t of plan.newer) newer.add(t.title)
           if (!plan.wait) processed.push(f.id)
@@ -208,6 +218,7 @@ async function doSync(): Promise<string> {
       }
       syncWrite(() => steps.sort((a, b) => a.at.localeCompare(b.at)).forEach(s => s.run()))
       if (ticked) notes.push(`Asistent: dokončeno ${ticked}`)
+      if (added) notes.push(`Asistent: přidáno ${added}`)
       if (changed) notes.push(`Asistent: upraveno ${changed}`)
       for (const t of newer) notes.push(`Asistent: „${t}“ zůstává beze změny, mezitím byl upraven v Úkolníčku.`)
     }
@@ -292,6 +303,8 @@ async function doSync(): Promise<string> {
       if (!cur || last.key !== key || last.mt !== cur.modifiedTime || Date.now() - Date.parse(cur.modifiedTime) > 15 * 60e3) {
         setPref('stav-sent', { key, mt: await upload(folderId, STATE_FILE, cur?.id, text) })
       }
+      const nt = buildNotesFile(db), nk = doneFileKey(nt)
+      if (sent[NOTES_FILE] !== nk || !byName.get(NOTES_FILE)) { await upload(folderId, NOTES_FILE, byName.get(NOTES_FILE)?.id, nt); sent[NOTES_FILE] = nk }
       for (const f of states.slice(1)) await trash(f.id)
       for (const id of processed) await trash(id)
     }
