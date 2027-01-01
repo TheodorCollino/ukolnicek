@@ -150,3 +150,17 @@ it('úkol od Clauda k zakázce jde do existujícího seznamu zakázky', () => {
   expect(db.tasks.find(t => t.title === 'Hydrofobní nátěr')!.listId).toBe(pila.id)
   expect(db.lists.filter(l => l.name.toLowerCase().includes('pila'))).toHaveLength(1)
 })
+
+test('dvě zařízení naimportují stejný soubor nezávisle: po sloučení jeden úkol a jeden seznam', async () => {
+  const { mergeDB } = await import('./drive')
+  const feed = JSON.stringify({ aplikace: 'vdl-kd', verze_formatu: 1, ukoly: [
+    { id: 'kd-B-053', zakazka_id: 'vdl', zakazka_nazev: 'Resort Letná (VDL)', nazev: 'Teploty PCI', stav: 'otevreno', zmeneno: '2026-12-06T19:00:00Z' },
+  ] })
+  const a = emptyDB(), b = emptyDB()
+  importFeed(a, feed, 'ukoly-vdl-kd.json')
+  importFeed(b, feed, 'ukoly-vdl-kd.json')
+  expect(a.tasks[0].id).toBe(b.tasks[0].id)
+  const m = mergeDB(a, b)
+  expect(m.tasks.filter(t => t.externalId === 'feed:vdl-kd:kd-B-053')).toHaveLength(1)
+  expect(m.lists.filter(l => l.externalId === 'feed:vdl-kd:vdl')).toHaveLength(1)
+})
