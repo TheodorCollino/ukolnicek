@@ -10,7 +10,7 @@ import { dedupeTasks } from './dedupe'
 import { cachedCalendar } from './calendar'
 import { pushGoogleTasksNow, servicesConnected, syncServices } from './services'
 import { cloudActive, cloudFresh, onCloudState } from './cloud'
-import { STATE_FILE, STATE_PATTERN, TICK_PATTERN, buildStateFile, parseTicks, planTicks } from './asistent'
+import { CHANGE_PATTERN, STATE_FILE, STATE_PATTERN, TICK_PATTERN, buildStateFile, changePatch, parseChanges, parseTicks, planTicks } from './asistent'
 
 /*
  * Synchronizace přes Google Drive, bez vlastního serveru.
@@ -20,6 +20,7 @@ import { STATE_FILE, STATE_PATTERN, TICK_PATTERN, buildStateFile, parseTicks, pl
  *   hotovo-<zdroj>.json   úkoly odškrtnuté v Úkolníčku (jen zapisujeme)
  *   ukolnicek-stav.json   nedokončené úkoly pro Asistenta (jen zapisujeme)
  *   odskrtnuto-….json     úkoly odškrtnuté v Asistentovi (převezmeme a uklidíme)
+ *   zmeny-….json          změny úkolů z Asistenta: termín, priorita, poznámka (převezmeme a uklidíme)
  *   poznamky-<zdroj>….json poznámky (přepisy z reMarkable od Clauda, jen čteme)
  */
 
@@ -175,14 +176,30 @@ async function doSync(): Promise<string> {
 
     // 1b) odškrtnutí z Asistenta: před ostatními zdroji, aby jejich úpravy nevypadaly jako novější změna v Úkolníčku
     states = files.filter(f => STATE_PATTERN.test(f.name)).sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime))
-    if (cloudFresh()) for (const f of files.filter(f => TICK_PATTERN.test(f.name))) {
-      try {
-        const plan = planTicks(getDB(), parseTicks(await download(f.id), f.name))
-        syncWrite(() => plan.apply.forEach(k => actions.toggle(k.id, k.at)))
-        if (plan.apply.length) notes.push(`Asistent: dokončeno ${plan.apply.length}`)
-        for (const t of plan.newer) notes.push(`Asistent: „${t.title}“ zůstává otevřený, po odškrtnutí byl změněn.`)
-        if (!plan.wait) processed.push(f.id)
-      } catch (e) { notes.push((e as Error).message) }
+    if (cloudFresh()) {
+      // nejdřív všechno naplánovat proti nezměněným datům, pak provést podle času (jinak by první úprava zahodila další)
+      const steps: { at: string; run: () => void }[] = []
+      let ticked = 0, changed = 0
+      const newer = new Set<string>()
+      for (const f of files) {
+        const tick = TICK_PATTERN.test(f.name)
+        if (!tick && !CHANGE_PATTERN.test(f.name)) continue
+        try {
+          const text = await download(f.id)
+          const plan = tick ? planTicks(getDB(), parseTicks(text, f.name)) : planTicks(getDB(), parseChanges(text, f.name))
+          for (const k of plan.apply) steps.push({ at: k.at, run: () => {
+            const t = getDB().tasks.find(t => t.id === k.id)
+            if (!t || t.done) return
+            if (tick) { actions.toggle(k.id, k.at); ticked++ } else { actions.updateTask(k.id, changePatch(t, k)); changed++ }
+          } })
+          for (const t of plan.newer) newer.add(t.title)
+          if (!plan.wait) processed.push(f.id)
+        } catch (e) { notes.push((e as Error).message) }
+      }
+      syncWrite(() => steps.sort((a, b) => a.at.localeCompare(b.at)).forEach(s => s.run()))
+      if (ticked) notes.push(`Asistent: dokončeno ${ticked}`)
+      if (changed) notes.push(`Asistent: upraveno ${changed}`)
+      for (const t of newer) notes.push(`Asistent: „${t}“ zůstává beze změny, mezitím byl upraven v Úkolníčku.`)
     }
 
     // 2) úkoly od ostatních zdrojů

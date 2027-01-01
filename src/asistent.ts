@@ -4,11 +4,13 @@ import { DB, Task, now, taskMode } from './model'
  * Výměna s aplikací Asistent přes složku Ukolnicek na Google Drive:
  *   ukolnicek-stav.json             nedokončené úkoly (zapisuje Úkolníček, Asistent jen čte)
  *   odskrtnuto-<zdroj>-<cokoli>.json úkoly odškrtnuté jinde (zakládá Asistent, Úkolníček je převezme a uklidí)
+ *   zmeny-<zdroj>-<cokoli>.json     změny termínu, priority a poznámky (stejný postup jako odškrtnutí)
  */
 
 export const STATE_FILE = 'ukolnicek-stav.json'
 export const STATE_PATTERN = /^ukolnicek-stav\.json$/
 export const TICK_PATTERN = /^odskrtnuto-.*\.json$/i
+export const CHANGE_PATTERN = /^zmeny-.*\.json$/i
 const MAX_NOTES = 2000
 /** jak dlouho čekat na úkol, který toto zařízení ještě nezná */
 const WAIT = 30 * 864e5
@@ -43,24 +45,55 @@ export function buildStateFile(db: DB): string {
 
 export interface Tick { id: string; at: string }
 
-/** Přečte soubor odskrtnuto-*.json; čas v budoucnosti nebo nečitelný se nahradí současným. */
-export function parseTicks(text: string, fileName = '', today = new Date()): Tick[] {
+/** Změna úkolu: vynechané pole zůstává, `due: null` termín zruší, `note` se připíše na začátek poznámek. */
+export interface Change extends Tick { due?: string | null; hasTime?: boolean; priority?: number; note?: string }
+
+function rows(text: string, key: string, fileName: string): any[] {
   let j: any
   try { j = JSON.parse(text) } catch { throw new Error(`${fileName || 'Soubor'}: neplatný JSON.`) }
-  if (!Array.isArray(j?.hotovo)) throw new Error(`${fileName || 'Soubor'}: chybí pole "hotovo".`)
-  return j.hotovo.filter((h: any) => typeof h?.id === 'string' && h.id).map((h: any) => {
-    const ms = Date.parse(h.hotovo_v)
-    return { id: h.id, at: new Date(ms <= today.getTime() ? ms : today.getTime()).toISOString() }
+  if (!Array.isArray(j?.[key])) throw new Error(`${fileName || 'Soubor'}: chybí pole "${key}".`)
+  return j[key].filter((h: any) => typeof h?.id === 'string' && h.id)
+}
+const past = (iso: unknown, today: Date) => { const ms = Date.parse(String(iso)); return new Date(ms <= today.getTime() ? ms : today.getTime()).toISOString() }
+
+/** Přečte soubor odskrtnuto-*.json; čas v budoucnosti nebo nečitelný se nahradí současným. */
+export function parseTicks(text: string, fileName = '', today = new Date()): Tick[] {
+  return rows(text, 'hotovo', fileName).map(h => ({ id: h.id, at: past(h.hotovo_v, today) }))
+}
+
+/** Přečte soubor zmeny-*.json; neplatné hodnoty vynechá. */
+export function parseChanges(text: string, fileName = '', today = new Date()): Change[] {
+  return rows(text, 'zmeny', fileName).map(h => {
+    const c: Change = { id: h.id, at: past(h.zmeneno, today) }
+    if (h.termin === null) c.due = null
+    else if (typeof h.termin === 'string') {
+      const day = /^(\d{4})-(\d\d)-(\d\d)$/.exec(h.termin)
+      const d = day ? new Date(+day[1], +day[2] - 1, +day[3]) : new Date(h.termin)
+      if (!isNaN(d.getTime())) { c.due = d.toISOString(); c.hasTime = !day }
+    }
+    if ([0, 1, 2, 3].includes(h.priorita)) c.priority = h.priorita
+    if (typeof h.poznamka === 'string' && h.poznamka.trim()) c.note = h.poznamka.trim().slice(0, MAX_NOTES)
+    return c
   })
+}
+
+/** Co se má u úkolu přepsat. */
+export function changePatch(t: Task, c: Change): Partial<Task> {
+  const p: Partial<Task> = {}
+  if (c.due === null) { p.due = undefined; p.hasTime = false }
+  else if (c.due) { p.due = c.due; p.hasTime = !!c.hasTime }
+  if (c.priority !== undefined) p.priority = c.priority
+  if (c.note) p.notes = c.note + (t.notes ? '\n\n' + t.notes : '')
+  return p
 }
 
 /**
  * Co s odškrtnutími udělat: `apply` dokončit, `newer` úkol byl po odškrtnutí změněn v Úkolníčku
  * (zůstane, jak je), `wait` = úkol tu zatím není, soubor počká na další synchronizaci.
  */
-export function planTicks(db: DB, ticks: Tick[], today = new Date()): { apply: Tick[]; newer: Task[]; wait: boolean } {
+export function planTicks<T extends Tick>(db: DB, ticks: T[], today = new Date()): { apply: T[]; newer: Task[]; wait: boolean } {
   const byId = new Map(db.tasks.map(t => [t.id, t]))
-  const r = { apply: [] as Tick[], newer: [] as Task[], wait: false }
+  const r = { apply: [] as T[], newer: [] as Task[], wait: false }
   for (const k of ticks) {
     const t = byId.get(k.id)
     if (!t) { if (today.getTime() - Date.parse(k.at) < WAIT) r.wait = true; continue }
