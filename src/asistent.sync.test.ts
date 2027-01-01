@@ -5,11 +5,11 @@ const h = vi.hoisted(() => {
   Object.assign(globalThis, { localStorage: { getItem: (k: string) => d[k] ?? null, setItem: (k: string, v: string) => { d[k] = v } } })
   return { fresh: false, sync: vi.fn(async () => {}) }
 })
-vi.mock('./googleauth', () => ({ GoogleLoginNeeded: class extends Error {}, dropToken() {}, requestToken: async () => 't' }))
+vi.mock('./googleauth', () => ({ GoogleLoginNeeded: class extends Error {}, dropToken() {}, requestToken: async () => 't', googleLoginNeeded: () => false }))
 vi.mock('./cloud', () => ({ cloudActive: () => true, cloudFresh: () => h.fresh, onCloudState: () => () => {} }))
 vi.mock('./services', () => ({ syncServices: h.sync, servicesConnected: () => false, pushGoogleTasksNow: async () => [] }))
 
-import { lastSyncError, syncNow } from './drive'
+import { checkExchange, lastSyncError, syncNow } from './drive'
 import { getDB, mutate, setPref } from './store'
 import { newTask } from './importers'
 
@@ -69,4 +69,40 @@ it('nepovedená výměna s Diskem se ohlásí a po úspěchu zmizí', async () =
   vi.stubGlobal('fetch', ok)
   await syncNow()
   expect(lastSyncError()).toBe('')
+})
+
+it('otevřený Úkolníček převezme nový soubor z Asistenta a jinak celou synchronizaci nespouští', async () => {
+  const at = new Date(Date.now() - 10e3).toISOString()
+  const mod = new Date().toISOString()
+  let files: { id: string; name: string; modifiedTime: string; text: string; trashed?: boolean }[] = []
+  vi.stubGlobal('fetch', async (url: string, init: any = {}) => {
+    const id = url.match(/\/files\/([^?]+)/)?.[1]
+    if (id && init.method === 'PATCH' && !url.includes('/upload/')) { files.find(f => f.id === id)!.trashed = true; return Response.json({}) }
+    if (init.method) return Response.json({ modifiedTime: mod })
+    if (id) return new Response(files.find(f => f.id === id)!.text)
+    return Response.json({ files: files.filter(f => !f.trashed) })
+  })
+  setPref('drive-folder', 'slozka')
+  mutate(d => { d.tasks.push(newTask({ id: 'x', title: 'X', updatedAt: '2020-01-01T00:00:00Z' })) })
+  h.sync.mockClear()
+  expect(await checkExchange()).toBe(false)
+  expect(h.sync).not.toHaveBeenCalled()
+
+  files = [{ id: 'z1', name: 'zmeny-asistent-9.json', modifiedTime: mod, text: JSON.stringify({ zmeny: [{ id: 'x', zmeneno: at, termin: '2027-01-31' }] }) },
+    { id: 'u1', name: 'ukoly-claude-asistent-9.json', modifiedTime: mod, text: JSON.stringify({ aplikace: 'claude-asistent', ukoly: [{ id: 'n1', nazev: 'Nový z chatu', seznam: 'Inbox' }] }) }]
+  expect(await checkExchange()).toBe(true)
+  expect(getDB().tasks.find(t => t.id === 'x')!.due).toBe(new Date(2027, 0, 31).toISOString())
+  expect(getDB().tasks.some(t => t.title === 'Nový z chatu')).toBe(true)
+  expect(files[0].trashed).toBe(true)
+
+  // úkol, který tu ještě není: soubor zůstane čekat, ale synchronizace se kvůli němu neopakuje dokola
+  files.push({ id: 'z2', name: 'zmeny-asistent-10.json', modifiedTime: mod, text: JSON.stringify({ zmeny: [{ id: 'neznamy', zmeneno: at, priorita: 1 }] }) })
+  expect(await checkExchange()).toBe(true)
+  expect(files[2].trashed).toBeUndefined()
+  expect(await checkExchange()).toBe(false)
+
+  h.fresh = false
+  files.push({ id: 'z3', name: 'zmeny-asistent-11.json', modifiedTime: mod, text: '{"zmeny":[]}' })
+  expect(await checkExchange()).toBe(false)
+  h.fresh = true
 })

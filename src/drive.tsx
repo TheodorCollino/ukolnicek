@@ -5,7 +5,7 @@ import { buildDoneFile, feedApps, importFeed, importTickTickJson } from './impor
 import { splitFeeds } from './feeds'
 import { importNotes } from './notes'
 import { GOOGLE_CLIENT_ID } from './config'
-import { GoogleLoginNeeded, dropToken, requestToken } from './googleauth'
+import { GoogleLoginNeeded, dropToken, googleLoginNeeded, requestToken } from './googleauth'
 import { dedupeTasks } from './dedupe'
 import { cachedCalendar } from './calendar'
 import { pushGoogleTasksNow, servicesConnected, syncServices } from './services'
@@ -309,6 +309,38 @@ export async function connectDrive(): Promise<string> {
   return r
 }
 
+/* ---------- průběžné přebírání změn z Asistenta ---------- */
+
+const EXCHANGE_EVERY = 10_000
+/** soubory, které už jedna synchronizace viděla (třeba čekají na neznámý úkol); znovu je zkusí až běžná synchronizace */
+const tried = new Set<string>()
+
+/** Jeden levný dotaz na nové soubory od Asistenta; celá synchronizace se spustí, jen když nějaký přibyl. */
+export async function checkExchange(): Promise<boolean> {
+  const folder = getPref<string>('drive-folder', '')
+  if (running || !folder || !GOOGLE_CLIENT_ID || !getPref('drive-connected', false) || !navigator.onLine || googleLoginNeeded() || !cloudFresh()) return false
+  const since = new Date(Date.now() - 864e5).toISOString()
+  const q = `'${folder}' in parents and trashed=false and modifiedTime > '${since}' and (name contains 'odskrtnuto-' or name contains 'zmeny-' or name contains 'ukoly-claude-asistent-')`
+  const files: DriveFile[] = (await (await api(`/files?q=${encodeURIComponent(q)}&fields=files(id,name,modifiedTime)&pageSize=1000`)).json()).files ?? []
+  const seen = getPref<Record<string, string>>('feed-seen', {})
+  const fresh = files.filter(f => !tried.has(f.id) && (TICK_PATTERN.test(f.name) || CHANGE_PATTERN.test(f.name) || (/^ukoly-claude-asistent-.*\.json$/.test(f.name) && seen[f.name] !== f.modifiedTime)))
+  // mezitím mohla začít jiná synchronizace, která tyto soubory ještě neviděla
+  if (!fresh.length || running) return false
+  await syncNow()
+  fresh.forEach(f => tried.add(f.id))
+  return true
+}
+
+/** Časovač ve workeru běží i v okně na pozadí, kde prohlížeč běžné časovače zpomaluje. */
+function every(ms: number, fn: () => void) {
+  try {
+    const url = URL.createObjectURL(new Blob([`setInterval(() => postMessage(0), ${ms})`], { type: 'text/javascript' }))
+    const w = new Worker(url)
+    w.onmessage = fn
+    w.onerror = () => { w.terminate(); setInterval(fn, ms) }
+  } catch { setInterval(fn, ms) }
+}
+
 /* ---------- automatika a karta v Nastavení ---------- */
 
 let started = false
@@ -323,13 +355,22 @@ export function startAutoSync(onStatus: (s: string) => void) {
     // odškrtnutí úkolu z Google Tasks poslat hned, ne až s celou synchronizací
     clearTimeout(q); q = setTimeout(() => { pushGoogleTasksNow().then(n => { if (n.length) onStatus(n.join('\n')) }) }, 700)
   })
-  // Bez pravidelného časovače: synchronizuje se při otevření, při návratu do aplikace
-  // a po každé změně (viz výše). Když se nic neděje, Úkolníček nic neposílá.
+  // Celá synchronizace běží při otevření, při návratu do aplikace a po každé změně (viz výše).
+  // Mezi tím se jen levně hlídá, jestli Asistent nezaložil soubor se změnou.
   document.addEventListener('visibilitychange', tick)
   // výměna s Asistentem čeká na čerstvá data z cloudu: jakmile po otevření dorazí, synchronizovat ještě jednou
   if (!cloudFresh()) {
     const off = onCloudState(() => { if (cloudFresh()) { off(); (running ?? Promise.resolve()).catch(() => {}).then(tick) } })
   }
+  let checking = false
+  const look = () => checkExchange().then(ran => { if (ran) onStatus('Změny z Asistenta převzaty.') })
+  every(EXCHANGE_EVERY, () => {
+    if (checking) return
+    checking = true
+    // víc otevřených oken: hlídá vždy jen jedno
+    Promise.resolve(navigator.locks ? navigator.locks.request('vymena-asistent', { ifAvailable: true }, l => l ? look() : undefined) : look())
+      .catch(() => { /* chybu synchronizace ukáže výzva nahoře, výpadek dotazu se zkusí příště */ }).finally(() => { checking = false })
+  })
   tick()
 }
 
