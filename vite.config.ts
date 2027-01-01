@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import { viteSingleFile } from 'vite-plugin-singlefile'
 
 const BUILD = new Date().toISOString()
-/** Verze v záhlaví: 1.<číslo nasazení>, při každém nasazení se zvýší sama. */
+/** Verze nahoře u názvu: 1.<číslo nasazení>, při každém nasazení se zvýší sama. */
 const VERSION = process.env.GITHUB_RUN_NUMBER ? `1.${process.env.GITHUB_RUN_NUMBER}` : 'dev'
 
 /** version.json vedle aplikace: podle něj se aplikace na ploše iPhonu sama obnoví. */
