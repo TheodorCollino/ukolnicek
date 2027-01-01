@@ -143,8 +143,18 @@ async function folderAndFiles(): Promise<{ folderId: string; files: DriveFile[] 
 
 let running: Promise<string> | null = null
 
+/** Proč se poslední výměna s Diskem nepovedla (Asistent pak nemá aktuální úkoly). Vypršelé přihlášení má vlastní výzvu. */
+let syncError = ''
+const errorListeners = new Set<() => void>()
+const setSyncError = (v: string) => { if (syncError !== v) { syncError = v; errorListeners.forEach(f => f()) } }
+export const lastSyncError = () => syncError
+export function onSyncError(fn: () => void) { errorListeners.add(fn); return () => { errorListeners.delete(fn) } }
+
 export function syncNow(): Promise<string> {
-  if (!running) running = doSync().finally(() => { running = null })
+  if (!running) running = doSync().then(r => { setSyncError(''); return r }, e => {
+    setSyncError(e instanceof GoogleLoginNeeded || !navigator.onLine ? '' : (e as Error).message)
+    throw e
+  }).finally(() => { running = null })
   return running
 }
 
