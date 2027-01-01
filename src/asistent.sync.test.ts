@@ -45,4 +45,17 @@ it('celá výměna: převezme odškrtnutí, zapíše stav a uklidí soubor, jen 
   const before = state()!.modifiedTime
   await syncNow()
   expect(state()!.modifiedTime).toBe(before)
+
+  // dvě změny a odškrtnutí téhož úkolu v jedné dávce: provedou se všechny, v pořadí podle času
+  const t1 = new Date(Date.now() - 50e3).toISOString(), t2 = new Date(Date.now() - 40e3).toISOString(), t3 = new Date(Date.now() - 30e3).toISOString()
+  mutate(d => { d.tasks.push(newTask({ id: 'c', title: 'C', notes: 'p', updatedAt: '2020-01-01T00:00:00Z' }), newTask({ id: 'd', title: 'D', updatedAt: '2020-01-01T00:00:00Z' })) })
+  put('odskrtnuto-asistent-2.json', JSON.stringify({ hotovo: [{ id: 'c', hotovo_v: t3 }] }))
+  put('zmeny-asistent-2.json', JSON.stringify({ zmeny: [{ id: 'c', zmeneno: t2, poznamka: 'druhá' }] }))
+  put('zmeny-asistent-1.json', JSON.stringify({ zmeny: [{ id: 'c', zmeneno: t1, termin: '2027-02-01', poznamka: 'první' }, { id: 'd', zmeneno: t1, termin: '2027-02-01' }] }))
+  const msg = await syncNow()
+  expect(msg).toContain('dokončeno 1')
+  expect(msg).toContain('upraveno 3')
+  expect(getDB().tasks.find(t => t.id === 'c')).toMatchObject({ done: true, notes: 'druhá\n\nprvní\n\np', due: new Date(2027, 1, 1).toISOString() })
+  expect(JSON.parse(state()!.text).ukoly.find((u: any) => u.id === 'd').termin).toBe('2027-02-01')
+  expect([...files.values()].some(f => /^(zmeny|odskrtnuto)/.test(f.name) && !f.trashed)).toBe(false)
 })

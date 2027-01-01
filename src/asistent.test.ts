@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildStateFile, parseTicks, planTicks, taskIdFromHash } from './asistent'
+import { buildStateFile, changePatch, parseChanges, parseTicks, planTicks, taskIdFromHash } from './asistent'
 import { emptyDB } from './model'
 import { newTask } from './importers'
 import { actions, getDB, replaceDB } from './store'
@@ -52,6 +52,23 @@ describe('odškrtnutí z Asistenta', () => {
     expect(r.find(t => t.id === 'r')).toMatchObject({ done: true, doneAt: at })
     expect(r.filter(t => !t.done).length).toBe(1)
     expect(r.length).toBe(2)
+  })
+})
+
+describe('změny z Asistenta', () => {
+  it('čte termín jako místní den, neplatné hodnoty vynechá', () => {
+    const today = new Date(T), c = parseChanges(JSON.stringify({ zmeny: [
+      { id: 'a', zmeneno: old, termin: '2027-02-01', priorita: 9, poznamka: ' Odloženo ' }, { id: 'b', termin: null, priorita: 1 }, { id: 'c', termin: 'nesmysl' }, { id: 'd', termin: T }, {}] }), 'x', today)
+    expect(c[0]).toEqual({ id: 'a', at: old, due: new Date(2027, 1, 1).toISOString(), hasTime: false, note: 'Odloženo' })
+    expect(c[1]).toEqual({ id: 'b', at: T, due: null, priority: 1 })
+    expect(c[2]).toEqual({ id: 'c', at: T })
+    expect(c[3]).toMatchObject({ due: T, hasTime: true })
+    expect(() => parseChanges('{}', 'zmeny-x.json')).toThrow('zmeny')
+  })
+  it('přepíše jen to, co ve změně je, poznámku připíše před stávající', () => {
+    const t = task({ id: 'a', notes: 'původní', due: T, hasTime: true, priority: 2 })
+    expect(changePatch(t, { id: 'a', at: T, note: 'nová' })).toEqual({ notes: 'nová\n\npůvodní' })
+    expect(changePatch(t, { id: 'a', at: T, due: null })).toEqual({ due: undefined, hasTime: false })
   })
 })
 
