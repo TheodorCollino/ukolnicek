@@ -8,7 +8,7 @@ import { describeRule } from './repeat'
 import { RepeatField } from './repeatui'
 import { Section, dayTitle, dueLabel, listSections, searchSections, sortTasks, todaySections, visibleTasks, weekSections } from './views'
 import { buildDoneFile, feedApps, importFeed, importTickTick, isMailApp } from './importers'
-import { DriveSync, connectDrive, startAutoSync, syncNow } from './drive'
+import { DriveSync, connectDrive, lastSyncError, onSyncError, startAutoSync, syncNow } from './drive'
 import { GOOGLE_CLIENT_ID, MAILSEARCH_URL } from './config'
 import { MAIL_LIST_ID } from './gmail'
 import { dedupeEvents, norm } from './dedupe'
@@ -1166,15 +1166,31 @@ function EventEditor({ ev, day, calendars, canWrite, onSave, onDelete, onClose }
 function RenewBanner() {
   const [state, setState] = useState('')
   const go = async () => {
-    try { await getToken(true); await syncNow() } catch (e) { setState('Nepovedlo se: ' + (e as Error).message) }
+    setState('Obnovuji…')
+    try { await getToken(true); await syncNow(); setState('') } catch (e) { setState('Nepovedlo se: ' + (e as Error).message) }
   }
   return (
     <section className="card pad">
       <div className="chips">
         <button className="primary small" onClick={go}>Obnovit propojení</button>
-        <span className="muted">Kalendář a Google Tasks čekají na obnovení. Úkoly se ukládají dál.</span>
+        <span className="muted">Spojení s Googlem vypršelo: Asistent teď nedostává úkoly a čeká i Kalendář a Google Tasks. Úkoly se tady ukládají dál.</span>
       </div>
       {state && <p className="muted" role="status">{state}</p>}
+    </section>
+  )
+}
+
+/** Výměna se složkou na Google Disku selhala z jiného důvodu než kvůli přihlášení. */
+function SyncErrorBanner({ error }: { error: string }) {
+  const [busy, setBusy] = useState(false)
+  const go = async () => { setBusy(true); try { await syncNow() } catch { /* důvod zůstává vypsaný */ } finally { setBusy(false) } }
+  return (
+    <section className="card pad">
+      <div className="chips">
+        <button className="primary small" onClick={go} disabled={busy}>{busy ? 'Zkouším…' : 'Zkusit znovu'}</button>
+        <span className="muted">Výměna s Google Diskem se nepovedla, Asistent nemusí mít aktuální úkoly. Úkoly se tady ukládají dál.</span>
+      </div>
+      <p className="muted small-text" role="status">{error}</p>
     </section>
   )
 }
@@ -1186,7 +1202,8 @@ function ConnectBanner() {
   const needCloud = cloud.configured && !cloud.user && cloud.status === 'off'
   const needDrive = !!GOOGLE_CLIENT_ID && !getPref('drive-connected', false)
   const expired = useSyncExternalStore(onGoogleLogin, googleLoginNeeded)
-  if (!needCloud && !needDrive) return expired ? <RenewBanner /> : null
+  const failed = useSyncExternalStore(onSyncError, lastSyncError)
+  if (!needCloud && !needDrive) return expired ? <RenewBanner /> : failed ? <SyncErrorBanner error={failed} /> : null
   const go = async () => {
     setState('Přihlašuji…')
     try { await (needCloud ? signInEverywhere() : connectDrive()); setState('') } catch (e) { setState('Nepovedlo se: ' + (e as Error).message) }

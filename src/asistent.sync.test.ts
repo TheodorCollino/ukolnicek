@@ -9,7 +9,7 @@ vi.mock('./googleauth', () => ({ GoogleLoginNeeded: class extends Error {}, drop
 vi.mock('./cloud', () => ({ cloudActive: () => true, cloudFresh: () => h.fresh, onCloudState: () => () => {} }))
 vi.mock('./services', () => ({ syncServices: h.sync, servicesConnected: () => false, pushGoogleTasksNow: async () => [] }))
 
-import { syncNow } from './drive'
+import { lastSyncError, syncNow } from './drive'
 import { getDB, mutate, setPref } from './store'
 import { newTask } from './importers'
 
@@ -58,4 +58,15 @@ it('celá výměna: převezme odškrtnutí, zapíše stav a uklidí soubor, jen 
   expect(getDB().tasks.find(t => t.id === 'c')).toMatchObject({ done: true, notes: 'druhá\n\nprvní\n\np', due: new Date(2027, 1, 1).toISOString() })
   expect(JSON.parse(state()!.text).ukoly.find((u: any) => u.id === 'd').termin).toBe('2027-02-01')
   expect([...files.values()].some(f => /^(zmeny|odskrtnuto)/.test(f.name) && !f.trashed)).toBe(false)
+})
+
+it('nepovedená výměna s Diskem se ohlásí a po úspěchu zmizí', async () => {
+  const ok = globalThis.fetch
+  vi.stubGlobal('navigator', { onLine: true })
+  vi.stubGlobal('fetch', async () => new Response('plno', { status: 500 }))
+  await expect(syncNow()).rejects.toThrow()
+  expect(lastSyncError()).toContain('500')
+  vi.stubGlobal('fetch', ok)
+  await syncNow()
+  expect(lastSyncError()).toBe('')
 })
