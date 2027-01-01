@@ -40,4 +40,6 @@ async function checkForUpdate() {
   } catch { /* offline */ }
 }
 document.addEventListener('visibilitychange', checkForUpdate)
+// okno vedle jiného okna zůstává viditelné, při návratu do něj přijde jen focus
+addEventListener('focus', checkForUpdate)
 checkForUpdate()
