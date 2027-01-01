@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildStateFile, changePatch, parseChanges, parseTicks, planTicks, taskIdFromHash } from './asistent'
+import { applyChange, buildStateFile, changePatch, parseChanges, parseTicks, planTicks, taskIdFromHash } from './asistent'
 import { emptyDB } from './model'
 import { newTask } from './importers'
 import { actions, getDB, replaceDB } from './store'
@@ -69,6 +69,59 @@ describe('změny z Asistenta', () => {
     const t = task({ id: 'a', notes: 'původní', due: T, hasTime: true, priority: 2 })
     expect(changePatch(t, { id: 'a', at: T, note: 'nová' })).toEqual({ notes: 'nová\n\npůvodní' })
     expect(changePatch(t, { id: 'a', at: T, due: null })).toEqual({ due: undefined, hasTime: false })
+  })
+})
+
+describe('celý detail úkolu z Asistenta', () => {
+  const at = new Date(Date.now() - 60e3).toISOString()
+  const run = (z: object) => parseChanges(JSON.stringify({ zmeny: [{ id: 'a', zmeneno: at, ...z }] })).map(applyChange)
+  const a = () => getDB().tasks.find(t => t.id === 'a')!
+  const reset = (p: object = {}) => {
+    const db = emptyDB()
+    db.lists.push({ id: 'prace', name: 'Práce', color: '', mode: 'work', source: 'local', order: 1, updatedAt: old }, { id: 'pryc', name: 'Pryč', color: '', mode: 'both', source: 'local', order: 2, deleted: true, updatedAt: old })
+    db.tasks.push(task({ id: 'a', title: 'A', notes: 'původní', ...p }), task({ id: 's1', title: 'první', parentId: 'a', order: 0 }), task({ id: 's2', title: 'druhý', parentId: 'a', order: 1 }), task({ id: 'cizi', title: 'cizí' }))
+    replaceDB(db)
+  }
+  it('stav hlásí podporu, seznamy, pravidlo a id podúkolů', () => {
+    reset({ repeat: 'RRULE:FREQ=WEEKLY;BYDAY=MO', repeatFrom: 'done', notes: 'x'.repeat(2001) })
+    const j = JSON.parse(buildStateFile(getDB()))
+    expect(j.zmeny_uroven).toBe(2)
+    expect(j.seznamy).toEqual([{ id: 'inbox', nazev: 'Inbox', rezim: 'oboje' }, { id: 'prace', nazev: 'Práce', rezim: 'pracovni' }])
+    expect(j.ukoly[0]).toMatchObject({ seznam_id: 'inbox', popis_zkracen: true, pravidlo: 'RRULE:FREQ=WEEKLY;BYDAY=MO', pravidlo_popis: 'Každý týden v po od dokončení', opakovat_od: 'dokonceni' })
+    expect(j.ukoly[0].podukoly.map((s: any) => s.id)).toEqual(['s1', 's2'])
+  })
+  it('název, popis, seznam, režim; neplatné hodnoty vynechá', () => {
+    reset()
+    run({ nazev: ' B ', popis: '', rezim: 'osobni' })
+    expect(a()).toMatchObject({ title: 'B', notes: '', mode: 'personal', listId: 'inbox' })
+    run({ seznam_id: 'prace', rezim: 'oboje' })
+    expect(a()).toMatchObject({ listId: 'prace', mode: 'personal' })
+    run({ nazev: ' ', seznam_id: 'pryc', rezim: 'x', pravidlo: 'nesmysl', popis: 5 })
+    expect(a()).toMatchObject({ title: 'B', listId: 'prace', notes: '' })
+    expect(a().repeat).toBeUndefined()
+  })
+  it('opakování doplní termín, zruší se přes null, úkol ze zdroje ho nemá', () => {
+    reset()
+    run({ pravidlo: 'FREQ=DAILY', opakovat_od: 'dokonceni' })
+    expect(a()).toMatchObject({ repeat: 'RRULE:FREQ=DAILY', repeatFrom: 'done', hasTime: false })
+    expect(a().due).toBeTruthy()
+    run({ opakovat_od: 'terminu' }); expect(a().repeatFrom).toBeUndefined(); expect(a().repeat).toBeTruthy()
+    run({ pravidlo: null }); expect(a().repeat).toBeUndefined(); expect(a().due).toBeTruthy()
+    reset({ source: 'feed' }); run({ pravidlo: 'FREQ=DAILY' }); expect(a().repeat).toBeUndefined()
+  })
+  it('podúkoly: upravit, odškrtnout, smazat, založit jen jednou, cizí úkol nechat', () => {
+    reset()
+    const z = { podukoly: [{ id: 's1', nazev: 'jinak', hotovo: true }, { id: 's2', smazat: true }, { id: 'novy', nazev: 'nový' }, { id: 'cizi', smazat: true }, { id: 'prazdny' }] }
+    run(z); run(z)
+    const t = (id: string) => getDB().tasks.find(x => x.id === id)
+    expect(t('s1')).toMatchObject({ title: 'jinak', done: true })
+    expect(t('s2')!.deleted).toBe(true)
+    expect(getDB().tasks.filter(x => x.id === 'novy')).toMatchObject([{ parentId: 'a', title: 'nový', done: false }])
+    expect(t('cizi')!.deleted).toBeFalsy(); expect(t('prazdny')).toBeUndefined()
+  })
+  it('smazání vezme i podúkoly', () => {
+    reset(); run({ smazat: true })
+    expect(getDB().tasks.filter(t => !t.deleted).map(t => t.id)).toEqual(['cizi'])
   })
 })
 

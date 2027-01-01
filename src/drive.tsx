@@ -10,7 +10,7 @@ import { dedupeTasks } from './dedupe'
 import { cachedCalendar } from './calendar'
 import { pushGoogleTasksNow, servicesConnected, syncServices } from './services'
 import { cloudActive, cloudFresh, onCloudState } from './cloud'
-import { CHANGE_PATTERN, STATE_FILE, STATE_PATTERN, TICK_PATTERN, buildStateFile, changePatch, parseChanges, parseTicks, planTicks } from './asistent'
+import { CHANGE_PATTERN, STATE_FILE, STATE_PATTERN, TICK_PATTERN, buildStateFile, applyChange, parseChanges, parseTicks, planTicks } from './asistent'
 
 /*
  * Synchronizace přes Google Drive, bez vlastního serveru.
@@ -20,7 +20,7 @@ import { CHANGE_PATTERN, STATE_FILE, STATE_PATTERN, TICK_PATTERN, buildStateFile
  *   hotovo-<zdroj>.json   úkoly odškrtnuté v Úkolníčku (jen zapisujeme)
  *   ukolnicek-stav.json   nedokončené úkoly pro Asistenta (jen zapisujeme)
  *   odskrtnuto-….json     úkoly odškrtnuté v Asistentovi (převezmeme a uklidíme)
- *   zmeny-….json          změny úkolů z Asistenta: termín, priorita, poznámka (převezmeme a uklidíme)
+ *   zmeny-….json          úpravy úkolů z Asistenta (převezmeme a uklidíme)
  *   poznamky-<zdroj>….json poznámky (přepisy z reMarkable od Clauda, jen čteme)
  */
 
@@ -200,7 +200,7 @@ async function doSync(): Promise<string> {
           for (const k of plan.apply) steps.push({ at: k.at, run: () => {
             const t = getDB().tasks.find(t => t.id === k.id)
             if (!t || t.done) return
-            if (tick) { actions.toggle(k.id, k.at); ticked++ } else { actions.updateTask(k.id, changePatch(t, k)); changed++ }
+            if (tick) { actions.toggle(k.id, k.at); ticked++ } else if (applyChange(k)) changed++
           } })
           for (const t of plan.newer) newer.add(t.title)
           if (!plan.wait) processed.push(f.id)
