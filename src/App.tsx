@@ -102,7 +102,7 @@ export default function App() {
   return (
     <div className="app" style={{ ['--accent' as string]: accent }}>
       <aside className="sidebar">
-        <div className="brand"><span className="logo-collino" role="img" aria-label="collino" />Úkolníček</div>
+        <div className="brand"><span className="logo-collino" role="img" aria-label="collino" /><span>Úkolníček<small className="appver">v{__VERSION__}</small></span></div>
         <div className="createrow">
           <button className="primary create" onClick={() => setComposer('text')}><span aria-hidden="true">+</span> Vytvořit úkol</button>
           <button className="mic big" onClick={() => setComposer('voice')} aria-label="Vytvořit úkol hlasem"><Icon name="mic" /></button>
@@ -127,7 +127,7 @@ export default function App() {
 
       <main className={'main' + (view.kind === 'calendar' ? ' cal' : '')}>
         <header className="top" ref={topRef}>
-          <div className="topbrand"><span className="logo-collino" role="img" aria-label="collino" />Úkolníček<a className="mailswitch" href={MAILSEARCH_URL} target="hledani-v-poste">✉︎ Pošta</a></div>
+          <div className="topbrand"><span className="logo-collino" role="img" aria-label="collino" /><span>Úkolníček<small className="appver">v{__VERSION__}</small></span><a className="mailswitch" href={MAILSEARCH_URL} target="hledani-v-poste">✉︎ Pošta</a></div>
           <DayInfo />
           <div className="mobile-only"><ModeSwitch mode={mode} setMode={setMode} /></div>
           <div className="mobile-only"><SearchBox value={query} onChange={search} /></div>
