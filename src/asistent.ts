@@ -1,21 +1,25 @@
-import { DB, Mode, Task, now, taskMode } from './model'
+import { DB, INBOX_ID, List, Mode, Task, now, taskMode } from './model'
+import { newTask } from './importers'
 import { describeRule, firstOnOrAfter, formatRule, parseRule } from './repeat'
-import { actions, getDB } from './store'
+import { actions, getDB, mutate } from './store'
 
 /*
  * Výměna s aplikací Asistent přes složku Ukolnicek na Google Drive:
  *   ukolnicek-stav.json             nedokončené úkoly (zapisuje Úkolníček, Asistent jen čte)
  *   odskrtnuto-<zdroj>-<cokoli>.json úkoly odškrtnuté jinde (zakládá Asistent, Úkolníček je převezme a uklidí)
- *   zmeny-<zdroj>-<cokoli>.json     úpravy úkolu: vše, co jde měnit v jeho detailu (stejný postup jako odškrtnutí)
+ *   zmeny-<zdroj>-<cokoli>.json     úpravy úkolu: vše, co jde měnit v jeho detailu (stejný postup jako odškrtnutí),
+ *                                   nové úkoly („nove“) a nové seznamy („nove_seznamy“)
+ *   ukolnicek-poznamky.json         poznámky ke čtení (zapisuje Úkolníček)
  */
 
 export const STATE_FILE = 'ukolnicek-stav.json'
+export const NOTES_FILE = 'ukolnicek-poznamky.json'
 export const STATE_PATTERN = /^ukolnicek-stav\.json$/
 export const TICK_PATTERN = /^odskrtnuto-.*\.json$/i
 export const CHANGE_PATTERN = /^zmeny-.*\.json$/i
 const MAX_NOTES = 2000
 const MAX_TITLE = 500, MAX_BODY = 50_000
-/** Co Úkolníček umí ze zmeny-*.json převzít; Asistent podle toho nabízí úpravy. 2 = celý detail úkolu. */
+/** Co Úkolníček umí ze zmeny-*.json převzít; Asistent podle toho nabízí úpravy. 2 = celý detail úkolu, nové úkoly a seznamy. */
 export const CHANGE_LEVEL = 2
 const MODE_CS: Record<Mode, string> = { personal: 'osobni', work: 'pracovni', both: 'oboje' }
 /** jak dlouho čekat na úkol, který toto zařízení ještě nezná */
@@ -23,6 +27,23 @@ const WAIT = 30 * 864e5
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const localYmd = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` }
+
+/** Skupina seznamu jako v postranním panelu. */
+function groupOf(l: List) {
+  if (l.group?.trim()) return l.group.trim()
+  if (l.source === 'gtasks') return 'Google Tasks (Gemini)'
+  if (l.source === 'mstodo') return 'Outlook'
+  return l.mode === 'both' ? 'Společné' : l.mode === 'personal' ? 'Osobní' : l.source === 'feed' ? 'Zakázky a zdroje' : 'Pracovní'
+}
+const DONE_DAYS = 30, DONE_MAX = 200
+
+/** Poznámky pro Asistenta (jen ke čtení). */
+export function buildNotesFile(db: DB): string {
+  const poznamky = (db.notes ?? []).filter(n => !n.deleted).map(n => ({
+    id: n.id, nazev: n.title, text: n.body, datum: n.date, rezim: MODE_CS[n.mode], stitky: n.tags.length ? n.tags : undefined, puvod: n.origin, archiv: n.archived || undefined,
+  }))
+  return JSON.stringify({ aplikace: 'ukolnicek', verze_formatu: 1, vygenerovano: now(), poznamky })
+}
 
 export function buildStateFile(db: DB): string {
   const lists = new Map(db.lists.filter(l => !l.deleted).map(l => [l.id, l]))
@@ -52,8 +73,12 @@ export function buildStateFile(db: DB): string {
       podukoly: sub.length ? sub.map(s => ({ id: s.id, nazev: s.title, hotovo: s.done })) : undefined,
     }
   })
-  const seznamy = [...lists.values()].sort((a, b) => a.order - b.order).map(l => ({ id: l.id, nazev: l.name, rezim: MODE_CS[l.mode] }))
-  return JSON.stringify({ aplikace: 'ukolnicek', verze_formatu: 1, zmeny_uroven: CHANGE_LEVEL, vygenerovano: now(), seznamy, ukoly })
+  const since = new Date(Date.now() - DONE_DAYS * 864e5).toISOString()
+  const hotove = db.tasks.filter(t => t.done && !t.deleted && !t.parentId && (t.doneAt ?? '') > since)
+    .sort((a, b) => b.doneAt!.localeCompare(a.doneAt!)).slice(0, DONE_MAX)
+    .map(t => ({ id: t.id, nazev: t.title, hotovo_v: t.doneAt, seznam_id: t.listId, rezim: MODE_CS[taskMode(t, lists.get(t.listId)?.mode)] }))
+  const seznamy = [...lists.values()].sort((a, b) => a.order - b.order).map(l => ({ id: l.id, nazev: l.name, rezim: MODE_CS[l.mode], skupina: groupOf(l) }))
+  return JSON.stringify({ aplikace: 'ukolnicek', verze_formatu: 1, zmeny_uroven: CHANGE_LEVEL, vygenerovano: now(), seznamy, ukoly, hotove })
 }
 
 export interface Tick { id: string; at: string }
@@ -69,6 +94,8 @@ export interface Change extends Tick {
   due?: string | null; hasTime?: boolean; priority?: number; note?: string
   title?: string; notes?: string; listId?: string; mode?: Mode
   repeat?: string | null; repeatFrom?: 'due' | 'done'; subs?: SubChange[]; remove?: boolean
+  /** jen u nového úkolu */
+  tags?: string[]
 }
 
 function rows(text: string, key: string, fileName: string): any[] {
@@ -84,9 +111,9 @@ export function parseTicks(text: string, fileName = '', today = new Date()): Tic
   return rows(text, 'hotovo', fileName).map(h => ({ id: h.id, at: past(h.hotovo_v, today) }))
 }
 
-/** Přečte soubor zmeny-*.json; neplatné hodnoty vynechá. */
-export function parseChanges(text: string, fileName = '', today = new Date()): Change[] {
-  return rows(text, 'zmeny', fileName).map(h => {
+/** Přečte soubor zmeny-*.json; neplatné hodnoty vynechá. Klíč „nove“ má stejný tvar pro nové úkoly. */
+export function parseChanges(text: string, fileName = '', today = new Date(), key: 'zmeny' | 'nove' = 'zmeny'): Change[] {
+  return rows(text, key, fileName).map(h => {
     const c: Change = { id: h.id, at: past(h.zmeneno, today) }
     if (h.termin === null) c.due = null
     else if (typeof h.termin === 'string') {
@@ -115,6 +142,7 @@ export function parseChanges(text: string, fileName = '', today = new Date()): C
       if (subs.length) c.subs = subs
     }
     if (h.smazat === true) c.remove = true
+    if (Array.isArray(h.stitky)) c.tags = h.stitky.filter((x: unknown) => typeof x === 'string' && x)
     return c
   })
 }
@@ -142,6 +170,24 @@ export function changePatch(t: Task, c: Change, lists: DB['lists'] = [], today =
     }
   }
   return p
+}
+
+/** Založí nové seznamy a úkoly ze souboru zmeny-*.json; co už existuje (i smazané), nechá být. Vrací počet nových. */
+export function addNew(text: string, fileName = '', today = new Date()): number {
+  const j = JSON.parse(text), db = getDB()
+  const str = (x: unknown) => typeof x === 'string' ? x.trim() : ''
+  let n = 0
+  if (Array.isArray(j?.nove_seznamy)) for (const l of j.nove_seznamy) {
+    if (!str(l?.id) || !str(l?.nazev) || db.lists.some(x => x.id === l.id)) continue
+    actions.addList({ id: l.id, name: str(l.nazev).slice(0, 100), mode: (Object.keys(MODE_CS) as Mode[]).find(m => MODE_CS[m] === l.rezim) ?? 'both' }); n++
+  }
+  if (Array.isArray(j?.nove)) for (const c of parseChanges(text, fileName, today, 'nove')) {
+    if (!c.title || getDB().tasks.some(t => t.id === c.id)) continue
+    // čas změny = čas založení v Asistentovi, aby se pak daly převzít i jeho další úpravy
+    const t = newTask({ id: c.id, listId: INBOX_ID, tags: c.tags ?? [], createdAt: c.at, updatedAt: c.at })
+    mutate(d => { d.tasks.push({ ...t, ...changePatch(t, c, d.lists, today) }) }); n++
+  }
+  return n
 }
 
 /** Provede změnu z Asistenta stejnými kroky, jako by ji uživatel udělal v detailu úkolu. */

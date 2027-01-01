@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyChange, buildStateFile, changePatch, parseChanges, parseTicks, planTicks, taskIdFromHash } from './asistent'
+import { addNew, applyChange, buildNotesFile, buildStateFile, changePatch, parseChanges, parseTicks, planTicks, taskIdFromHash } from './asistent'
 import { emptyDB } from './model'
 import { newTask } from './importers'
 import { actions, getDB, replaceDB } from './store'
@@ -86,7 +86,7 @@ describe('celý detail úkolu z Asistenta', () => {
     reset({ repeat: 'RRULE:FREQ=WEEKLY;BYDAY=MO', repeatFrom: 'done', notes: 'x'.repeat(2001) })
     const j = JSON.parse(buildStateFile(getDB()))
     expect(j.zmeny_uroven).toBe(2)
-    expect(j.seznamy).toEqual([{ id: 'inbox', nazev: 'Inbox', rezim: 'oboje' }, { id: 'prace', nazev: 'Práce', rezim: 'pracovni' }])
+    expect(j.seznamy).toEqual([{ id: 'inbox', nazev: 'Inbox', rezim: 'oboje', skupina: 'Společné' }, { id: 'prace', nazev: 'Práce', rezim: 'pracovni', skupina: 'Pracovní' }])
     expect(j.ukoly[0]).toMatchObject({ seznam_id: 'inbox', popis_zkracen: true, pravidlo: 'RRULE:FREQ=WEEKLY;BYDAY=MO', pravidlo_popis: 'Každý týden v po od dokončení', opakovat_od: 'dokonceni' })
     expect(j.ukoly[0].podukoly.map((s: any) => s.id)).toEqual(['s1', 's2'])
   })
@@ -118,6 +118,22 @@ describe('celý detail úkolu z Asistenta', () => {
     expect(t('s2')!.deleted).toBe(true)
     expect(getDB().tasks.filter(x => x.id === 'novy')).toMatchObject([{ parentId: 'a', title: 'nový', done: false }])
     expect(t('cizi')!.deleted).toBeFalsy(); expect(t('prazdny')).toBeUndefined()
+  })
+  it('nové úkoly a seznamy založí jednou a jdou hned dál upravovat', () => {
+    reset()
+    const f = JSON.stringify({ zmeny: [], nove_seznamy: [{ id: 'dum', nazev: 'Dům', rezim: 'osobni' }, { id: 'x' }], nove: [{ id: 'n1', zmeneno: at, nazev: 'Nový', termin: '2027-02-01', priorita: 2, seznam_id: 'dum', stitky: ['stavba', 5], pravidlo: 'FREQ=DAILY' }, { id: 'n2' }] })
+    expect(addNew(f)).toBe(2); expect(addNew(f)).toBe(0)
+    const t = getDB().tasks.find(t => t.id === 'n1')!
+    expect(t).toMatchObject({ title: 'Nový', listId: 'dum', priority: 2, tags: ['stavba'], repeat: 'RRULE:FREQ=DAILY', updatedAt: at, source: 'local' })
+    expect(getDB().lists.find(l => l.id === 'dum')).toMatchObject({ name: 'Dům', mode: 'personal' })
+    expect(planTicks(getDB(), [{ id: 'n1', at: new Date().toISOString() }]).apply.length).toBe(1)
+  })
+  it('dokončené za 30 dní a poznámky', () => {
+    reset()
+    getDB().tasks.push(task({ id: 'h', title: 'H', done: true, doneAt: at }), task({ id: 'stary', done: true, doneAt: '2020-01-01T00:00:00.000Z' }))
+    expect(JSON.parse(buildStateFile(getDB())).hotove).toEqual([{ id: 'h', nazev: 'H', hotovo_v: at, seznam_id: 'inbox', rezim: 'oboje' }])
+    actions.addNote({ id: 'p', title: 'P', body: 'text' }); actions.addNote({ id: 'q', title: 'Q', deleted: true })
+    expect(JSON.parse(buildNotesFile(getDB())).poznamky).toMatchObject([{ id: 'p', nazev: 'P', text: 'text', rezim: 'oboje' }])
   })
   it('smazání vezme i podúkoly', () => {
     reset(); run({ smazat: true })
