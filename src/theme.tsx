@@ -16,7 +16,7 @@ export function applyTheme() {
   const r = document.documentElement
   if (r.getAttribute('data-theme') !== t) r.setAttribute('data-theme', t)
   r.style.colorScheme = t
-  document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.setAttribute('content', t === 'dark' ? '#111317' : '#F5F6F8'))
+  document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.setAttribute('content', t === 'dark' ? '#0b1f38' : '#0f2a4a'))
 }
 
 export function setThemePref(p: ThemePref) {

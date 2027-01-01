@@ -1,0 +1,102 @@
+/* Jednotný design aplikací podle horní lišty Asistenta: navy záhlaví, bílé pruhy
+   s tenkými čarami, aktivní položka tučně s navy podtržením. Načítá se až po styles.css
+   a mění jen vzhled. Hlavní kopie společných hodnot je v aplikaci MATRIX. */
+:root {
+  --r-sm: 5px; --r: 6px; --r-lg: 6px;
+  --head: #0f2a4a; --ac: #0f2a4a; --sec: #dfe6ef; --sel: #e9eef5; --go: #1f8a4c;
+  --bg: #f4f5f7; --text: #111; --muted: #5c6470; --line: #d8dce2; --btn-line: #d8dce2; --soft: #eef1f5;
+  --red: #c0392b; --danger: #c0392b; --brand: #0f2a4a; --navy: #0f2a4a; --btn: #1f8a4c;
+  --seg-on-bg: #0f2a4a; --p2: #d9822b; --p3: #c0392b;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+:root[data-theme="dark"] {
+  --head: #0b1f38; --ac: #9dbbe4; --sec: #1c2a3f; --sel: #1a2638;
+  --bg: #0b0f16; --surface: #131a25; --text: #eef1f5; --muted: #a0a9b6; --line: #2b3648; --btn-line: #2b3648; --soft: #1a2638;
+  --red: #f07068; --danger: #f07068; --brand: #9dbbe4; --navy: #0b1f38; --btn: #1f8a4c; --p2: #f0a040; --p3: #f07068;
+}
+body { font-size: 15px; line-height: 1.5; }
+:focus-visible { outline: 2px solid var(--ac); outline-offset: 1px; }
+
+/* záhlaví */
+.main { padding-top: 0; }
+.top, .main.cal .top { background: var(--head); color: #fff; padding: calc(10px + env(safe-area-inset-top)) 16px 10px; }
+.top h1 { margin: 0; font-size: 17px; line-height: 1.5; letter-spacing: 0; }
+.top .sub, .top .dayinfo { color: #c9d3e0; font-size: 13px; }
+.top .dayinfo b, .top .dayinfo .dayhol { color: #fff; }
+.top .back { color: #fff; font-size: 15px; }
+.topbrand, .brand { color: #fff; font-size: 17px; }
+.topbrand .logo-collino, .brand .logo-collino { background: #fff; width: 54px; }
+.top .mailswitch, .top .navbtn, .top button.ghost, .top .calnav .hidedone {
+  background: none; color: #fff; border: 1px solid #ffffff88; border-radius: var(--r); }
+.top button.ghost { padding: 4px 10px; }
+.top .mailswitch:hover, .top .navbtn:hover, .top button.ghost:hover { background: #ffffff26; border-color: #fff; }
+.top .calnav .hidedone.on { background: #fff; color: #0f2a4a; border-color: #fff; }
+.top .caltitle { font-size: 15px; }
+.top .calopts .check { color: #fff; }
+.top .popover { color: var(--text); }
+.top .popover button.ghost { color: var(--ac); border: 0; }
+
+/* přepínače jako záložky: bílý pruh, svislé čáry, aktivní tučně s podtržením */
+.seg, .seg.calswitch { gap: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.seg button, .seg.calswitch button { height: auto; min-height: 38px; padding: 7px 10px; border: 0; border-right: 1px solid var(--line); border-radius: 0; font-size: 15px; font-weight: 400; background: none; color: var(--text); }
+.seg button:last-child { border-right: 0; }
+.seg button:hover { box-shadow: inset 0 -3px 0 var(--ac); }
+.seg button.on { background: none; color: var(--ac) !important; font-weight: 700; box-shadow: inset 0 -3px 0 var(--ac); }
+
+/* oddíly, karty, řádky */
+.sectitle { background: var(--sec); color: var(--ac); border-left: 4px solid var(--ac); border-radius: 4px; padding: 5px 10px; }
+.sectitle.red { border-left-color: var(--red); }
+.sectitle .muted, .sectitle.muted { color: var(--muted); }
+.card.pad > h3:first-child { font-size: 15px; color: var(--ac); }
+.rowtitle { font-size: 15px; }
+.row.active { background: var(--sel); box-shadow: inset 3px 0 0 var(--ac); }
+.row.active .rowtitle { font-weight: 700; }
+.due { font-weight: 600; color: var(--ac); }
+.due.accent { color: var(--ac); }
+.listrow:hover, .noterow:hover { background: var(--sel); }
+.ghost, button.ghost, .linkbtn, .markdown a { color: var(--ac); }
+button.small, a.btnlink { border-radius: var(--r); }
+button.small:not(.primary):not(.ghost) { background: var(--surface); border: 1px solid var(--line); }
+.chip { background: var(--sel); color: var(--ac); }
+button.chip { background: var(--surface); color: var(--text); border: 1px solid var(--line); }
+button.chip.on { background: var(--sel); color: var(--ac); border-color: var(--ac); font-weight: 700; box-shadow: inset 0 -3px 0 var(--ac); }
+.plus, .mic { color: var(--ac); }
+.mic.on { color: #fff; }
+button.create { box-shadow: 0 3px 10px #0003; font-size: 15px; }
+.navbtn { border-color: var(--line); }
+.weekday.istoday { border-color: var(--ac); box-shadow: inset 0 3px 0 var(--ac); }
+.markdown ul.checks input { accent-color: var(--ac); }
+
+/* náhled a potvrzovací okna */
+.sheet, .popover { border-top: 3px solid var(--ac); }
+.detail-wrap { border-top: 3px solid var(--ac); }
+
+/* spodní lišta na telefonu */
+.tabbar { padding: 0 0 env(safe-area-inset-bottom); background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.tab { padding: 8px 0 7px; font-weight: 400; border-right: 1px solid var(--line); }
+.tab:last-child { border-right: 0; }
+.tab.active { color: var(--ac); font-weight: 700; box-shadow: inset 0 -3px 0 var(--ac); }
+
+@media (min-width: 900px) {
+  .sidebar { padding: 0 12px 12px; background: var(--surface); }
+  .brand { margin: 0 -12px; padding: 12px 16px; background: var(--head); }
+  .main { padding: 0 0 40px; }
+  .content { padding: 14px 16px 24px; }
+  .nav, .listgroups > * { gap: 0; }
+  .nav, .sidebar > .navitem { margin: 0 -12px; }
+  .sidebar > .navitem { width: auto; }
+  .navitem { border-radius: 0; min-height: 40px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+  .navitem:hover { background: none; box-shadow: inset 3px 0 0 var(--ac); }
+  .navitem.active { background: none; color: var(--ac); font-weight: 700; box-shadow: inset 3px 0 0 var(--ac); }
+  .navsep { display: none; }
+  .listgroups { margin: 0 -12px; }
+  .grouptitle { font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--ac); background: var(--sec); border-left: 4px solid var(--ac); padding: 5px 12px; }
+}
+
+/* hledání je na počítači v liště vždy vpravo, na telefonu pod přepínačem režimu */
+.topsearch { display: none; }
+@media (min-width: 900px) {
+  .topsearch { display: block; flex: 0 1 300px; min-width: 150px; margin-left: auto; }
+  .topsearch .search { height: 34px; }
+  .content { max-width: none; } /* celá šířka okna */
+}
