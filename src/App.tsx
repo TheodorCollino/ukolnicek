@@ -635,7 +635,7 @@ function Settings({ db }: { db: DB }) {
         <h3>Úkolníček</h3>
         <span className="muted">Vyvíjí</span>
         <div className="collino" role="img" aria-label="collino" />
-        <span className="muted small-text">Verze {new Date(__BUILD__).toLocaleString('cs-CZ')}</span>
+        <span className="muted small-text">Verze {__VERSION__} · {new Date(__BUILD__).toLocaleString('cs-CZ')}</span>
       </section>
     </div>
   )
