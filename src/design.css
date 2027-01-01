@@ -92,3 +92,11 @@ button.create { box-shadow: 0 3px 10px #0003; font-size: 15px; }
   .listgroups { margin: 0 -12px; }
   .grouptitle { font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--ac); background: var(--sec); border-left: 4px solid var(--ac); padding: 5px 12px; }
 }
+
+/* hledání je na počítači v liště vždy vpravo, na telefonu pod přepínačem režimu */
+.topsearch { display: none; }
+@media (min-width: 900px) {
+  .topsearch { display: block; flex: 0 1 300px; min-width: 150px; margin-left: auto; }
+  .topsearch .search { height: 34px; }
+  .content { max-width: none; } /* celá šířka okna */
+}

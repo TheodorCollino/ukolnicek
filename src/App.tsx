@@ -108,7 +108,6 @@ export default function App() {
           <button className="mic big" onClick={() => setComposer('voice')} aria-label="Vytvořit úkol hlasem"><Icon name="mic" /></button>
         </div>
         <ModeSwitch mode={mode} setMode={m => { setMode(m); if (currentList && !inMode(currentList.mode, m)) setView({ kind: 'today' }) }} />
-        <SearchBox value={query} onChange={search} />
         <nav className="nav">
           <NavItem active={view.kind === 'today'} onClick={() => go({ kind: 'today' })} icon="sun" label="Dnes" count={todayCount(tasks)} />
           <NavItem active={view.kind === 'week'} onClick={() => go({ kind: 'week' })} icon="week" label="Příštích 7 dní" />
@@ -137,6 +136,7 @@ export default function App() {
             {view.kind === 'calendar' && <div id="calnav-slot" className="calnav-slot" />}
             {currentList && <ListMenu list={currentList} db={db} />}
             {view.kind === 'calendar' && <CalSwitch value={calView} onChange={setCalView} />}
+            <div className="topsearch"><SearchBox value={query} onChange={search} /></div>
           </div>
           <div className="sub">{sub}</div>
         </header>
