@@ -13,6 +13,7 @@ Osobní aplikace na úkoly pro Mac, iPhone a iPad (webová aplikace v Safari).
 ## Výměna s Asistentem
 
 - `ukolnicek-stav.json`: nedokončené úkoly pro čtení (`id`, `nazev`, `popis`, `termin`, `priorita`, `seznam`, `rezim`, `stitky`, `opakovani`, `odkaz`, `podukoly`). Úkolníček ho zapisuje při synchronizaci, jen když je přihlášený do Firebase a má čerstvá data.
+- `ukolnicek-kontakty.json`: kontakty z Googlu pro záložku Kontakty v Asistentovi (`jmeno`, `maily`, `telefony`, `firma`, `role`). Zapisuje se jen po připojení v Nastavení, nejvýš jednou za 6 hodin. V Google Cloud musí být zapnuté People API; aplikace žádá jen o čtení (`contacts.readonly`).
 - `odskrtnuto-<zdroj>-<cokoli>.json`: `{"aplikace":"asistent","verze_formatu":1,"hotovo":[{"id":"…","hotovo_v":"2026-12-31T10:00:00Z"}]}`. Úkolníček úkoly dokončí (opakovaný úkol dostane další termín) a soubor přesune do koše. Úkol změněný po čase `hotovo_v` nechá otevřený; úkol, který zatím nezná, zkouší 30 dní.
 - `zmeny-<zdroj>-<cokoli>.json`: `{"aplikace":"asistent","verze_formatu":1,"zmeny":[{"id":"…","zmeneno":"2027-01-01T10:00:00Z","termin":"2027-02-01","priorita":2,"poznamka":"…"}]}`. Vynechané pole se nemění, `termin: null` termín zruší, poznámka se připíše na začátek. Jinak platí totéž co pro odškrtnutí.
 - Otevřený Úkolníček (i okno na pozadí) se na nové soubory od Asistenta ptá Disku každých 10 sekund a hned je převezme. Zavřený je převezme po otevření.

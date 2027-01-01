@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { GOOGLE_CLIENT_ID, MAILSEARCH_URL, MS_CLIENT_ID } from './config'
+import { CONTACTS_SCOPE, contactsError, fetchContacts } from './contacts'
 import { GMAIL_SCOPE, TASKS_SCOPE, getToken, startAutoSync, syncNow } from './drive'
 import { msAccountName, msConnect, msConnected, msDisconnect } from './microsoft'
 import { getPref, setPref } from './store'
@@ -34,6 +35,17 @@ export function Connections({ onMessage }: { onMessage: (s: string) => void }) {
       await after()
     } catch (e) { setStatus('Chyba: ' + (e as Error).message) }
   }
+  const contactsOn = getPref('contacts-connected', false)
+  const connectContacts = async () => {
+    try {
+      await getToken(true, CONTACTS_SCOPE)
+      setStatus('Načítám kontakty…')
+      await fetchContacts()
+      setPref('contacts-run', null)
+      setPref('contacts-connected', true)
+      await after()
+    } catch (e) { setStatus('Chyba: ' + contactsError(e)) }
+  }
   const connectMs = async () => {
     try { await msConnect(); await after() } catch (e) { setStatus('Chyba: ' + (e as Error).message) }
   }
@@ -66,6 +78,18 @@ export function Connections({ onMessage }: { onMessage: (s: string) => void }) {
             {mailOn
               ? <><span className="muted">Připojeno</span><button className="small" onClick={() => { setPref('gmail-connected', false); force(x => x + 1) }}>Odpojit</button></>
               : <button className="primary small" onClick={connectMail}>Připojit Gmail</button>}
+          </div>
+        )}
+      </section>
+
+      <section className="card pad">
+        <h3>Kontakty Google pro Asistenta</h3>
+        <p className="muted">Jména, maily, telefony a firmy z Kontaktů Google se uloží do složky Ukolnicek na Google Drive a Asistent je odtud načte do záložky Kontakty. Obnovují se nejvýš jednou za 6 hodin, když je aplikace otevřená. Kontakty se jen čtou.</p>
+        {GOOGLE_CLIENT_ID && (
+          <div className="chips">
+            {contactsOn
+              ? <><span className="muted">Připojeno</span><button className="small" onClick={() => { setPref('contacts-connected', false); force(x => x + 1) }}>Odpojit</button></>
+              : <button className="primary small" onClick={connectContacts}>Připojit Kontakty Google</button>}
           </div>
         )}
       </section>

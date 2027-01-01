@@ -6,6 +6,7 @@ import { splitFeeds } from './feeds'
 import { importNotes } from './notes'
 import { GOOGLE_CLIENT_ID } from './config'
 import { GoogleLoginNeeded, dropToken, googleLoginNeeded, requestToken } from './googleauth'
+import { CONTACTS_FILE, CONTACTS_SCOPE, ContactsRun, buildContactsFile, contactsDue, contactsError, fetchContacts } from './contacts'
 import { dedupeTasks } from './dedupe'
 import { cachedCalendar } from './calendar'
 import { pushGoogleTasksNow, servicesConnected, syncServices } from './services'
@@ -19,6 +20,7 @@ import { CHANGE_PATTERN, STATE_FILE, STATE_PATTERN, TICK_PATTERN, buildStateFile
  *   ukoly-<zdroj>.json    úkoly od jiných aplikací, Clauda nebo Gemini (jen čteme)
  *   hotovo-<zdroj>.json   úkoly odškrtnuté v Úkolníčku (jen zapisujeme)
  *   ukolnicek-stav.json   nedokončené úkoly pro Asistenta (jen zapisujeme)
+ *   ukolnicek-kontakty.json  kontakty z Googlu pro Asistenta (jen zapisujeme, když je uživatel připojí)
  *   odskrtnuto-….json     úkoly odškrtnuté v Asistentovi (převezmeme a uklidíme)
  *   zmeny-….json          změny úkolů z Asistenta: termín, priorita, poznámka (převezmeme a uklidíme)
  *   poznamky-<zdroj>….json poznámky (přepisy z reMarkable od Clauda, jen čteme)
@@ -29,7 +31,7 @@ const DATA_FILE = 'ukolnicek-data.json'
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive'
 export const TASKS_SCOPE = 'https://www.googleapis.com/auth/tasks'
 export const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly'
-const scopes = () => DRIVE_SCOPE + (getPref('gtasks-connected', false) ? ' ' + TASKS_SCOPE : '') + (getPref('gmail-connected', false) ? ' ' + GMAIL_SCOPE : '') + (getPref('cal-connected', false) ? ' https://www.googleapis.com/auth/calendar.readonly' : '') + (getPref('cal-write', false) ? ' https://www.googleapis.com/auth/calendar.events' : '')
+const scopes = () => DRIVE_SCOPE + (getPref('gtasks-connected', false) ? ' ' + TASKS_SCOPE : '') + (getPref('gmail-connected', false) ? ' ' + GMAIL_SCOPE : '') + (getPref('cal-connected', false) ? ' https://www.googleapis.com/auth/calendar.readonly' : '') + (getPref('cal-write', false) ? ' https://www.googleapis.com/auth/calendar.events' : '') + (getPref('contacts-connected', false) ? ' ' + CONTACTS_SCOPE : '')
 const API = 'https://www.googleapis.com/drive/v3'
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3'
 
@@ -294,6 +296,16 @@ async function doSync(): Promise<string> {
       }
       for (const f of states.slice(1)) await trash(f.id)
       for (const id of processed) await trash(id)
+    }
+    // kontakty z Googlu pro Asistenta: chyba nesmí zastavit výměnu úkolů
+    if (getPref('contacts-connected', false) && contactsDue(getPref<ContactsRun | null>('contacts-run', null))) {
+      let ok = false
+      try {
+        const text = buildContactsFile(await fetchContacts()), key = doneFileKey(text), ex = byName.get(CONTACTS_FILE)
+        if (!ex || sent[CONTACTS_FILE] !== key) { await upload(folderId, CONTACTS_FILE, ex?.id, text); sent[CONTACTS_FILE] = key }
+        ok = true
+      } catch (e) { notes.push(contactsError(e)) }
+      setPref('contacts-run', { at: Date.now(), ok } satisfies ContactsRun)
     }
     setPref('drive-sent', sent)
   }
